@@ -16508,7 +16508,7 @@ local function CreateNexaraCustomUI(ctx)
                 .. 'pcall(function() game:GetService("RunService").RenderStepped:Wait() end);'
                 .. keyPrefix
                 .. 'local _req=(type(request)=="function" and request) or (type(http_request)=="function" and http_request) or (type(_g.syn)=="table" and type(_g.syn.request)=="function" and _g.syn.request);'
-                .. 'local u={"https://cdn.jsdelivr.net/gh/NexaraScripting/-NexaraLoader@main/ChiChi","https://raw.githubusercontent.com/NexaraScripting/-NexaraLoader/main/ChiChi","https://cdn.jsdelivr.net/gh/NexaraScripting/-NexaraLoader@main/UikeyNexara","https://raw.githubusercontent.com/NexaraScripting/-NexaraLoader/main/UikeyNexara"};'
+                .. 'local u={"https://raw.githubusercontent.com/NexaraScripting/-NexaraLoader/main/ChiChi","https://cdn.jsdelivr.net/gh/NexaraScripting/-NexaraLoader@main/ChiChi","https://raw.githubusercontent.com/NexaraScripting/-NexaraLoader/main/UikeyNexara","https://cdn.jsdelivr.net/gh/NexaraScripting/-NexaraLoader@main/UikeyNexara"};'
                 .. 'local _loaded=false;for _,v in ipairs(u)do '
                 .. 'local o,s=pcall(game.HttpGet,game,v);'
                 .. 'if (not o or type(s)~="string" or #s<=20 or s:match("^%s*<")) and _req then local o2,r2=pcall(_req,{Url=v,Method="GET"});if o2 and type(r2)=="table" then s=r2.Body or r2.body;o=(type(s)=="string" and #s>20 and not s:match("^%s*<")) end end;'
@@ -18275,6 +18275,9 @@ do
 
     RestoreOriginalLighting = function()
         pcall(function()
+            if Nexara._RestoreFullbrightEffects then
+                pcall(Nexara._RestoreFullbrightEffects)
+            end
             if Nexara._ClearWorldCustomLightingCache then
                 Nexara._ClearWorldCustomLightingCache()
             end
@@ -18488,12 +18491,39 @@ do
 end
 local ApplyFullbrightNow
 do
-    local _fbCol = Color3.fromRGB(175, 175, 175)
+    local _fbCol = Color3.fromRGB(205, 205, 205)
+    local _fbZero = Color3.new(0, 0, 0)
+    local _fbDisabledCC = setmetatable({}, { __mode = "k" })
+    local _restoreFullbrightEffects = LPH_NO_VIRTUALIZE(function()
+        for cc in pairs(_fbDisabledCC) do
+            _fbDisabledCC[cc] = nil
+            if cc and cc.Parent == Lighting then
+                pcall(function() cc.Enabled = true end)
+            end
+        end
+    end)
+    Nexara._RestoreFullbrightEffects = _restoreFullbrightEffects
     local _applyFullbrightCore = LPH_NO_VIRTUALIZE(function()
         if Lighting.Ambient ~= _fbCol then Lighting.Ambient = _fbCol end
         if Lighting.OutdoorAmbient ~= _fbCol then Lighting.OutdoorAmbient = _fbCol end
         if Lighting.Brightness ~= 2.5 then Lighting.Brightness = 2.5 end
+        if Lighting.ClockTime ~= 14 then Lighting.ClockTime = 14 end
+        if Lighting.ExposureCompensation ~= 0.2 then Lighting.ExposureCompensation = 0.2 end
         if Lighting.GlobalShadows ~= false then Lighting.GlobalShadows = false end
+        if Lighting.ColorShift_Top ~= _fbZero then Lighting.ColorShift_Top = _fbZero end
+        if Lighting.ColorShift_Bottom ~= _fbZero then Lighting.ColorShift_Bottom = _fbZero end
+        if Lighting.EnvironmentDiffuseScale ~= 1 then Lighting.EnvironmentDiffuseScale = 1 end
+        if Lighting.EnvironmentSpecularScale ~= 0.5 then Lighting.EnvironmentSpecularScale = 0.5 end
+        -- Neutralize dark map ColorCorrectionEffects (e.g. Asylum/night maps) that crush brightness even when Ambient is high.
+        for _, ch in ipairs(Lighting:GetChildren()) do
+            if ch:IsA("ColorCorrectionEffect") and ch.Name:sub(1, 6) ~= "Nexara" and ch.Enabled then
+                local tc = ch.TintColor
+                if ch.Brightness < -0.02 or (tc.R + tc.G + tc.B) < 2.35 then
+                    _fbDisabledCC[ch] = true
+                    ch.Enabled = false
+                end
+            end
+        end
     end)
     ApplyFullbrightNow = LPH_NO_VIRTUALIZE(function()
         if Nexara._CaptureGameLightingBaseline then Nexara._CaptureGameLightingBaseline(false) end
@@ -20483,7 +20513,10 @@ do
             table.clear(protectedModelCache)
             if ch.Name == "Map" or ch.Name == "Lobby" then
                 Nexara._GameLightingBase = nil
-                if Nexara._ClearWorldCustomLightingCache then Nexara._ClearWorldCustomLightingCache() end
+                if Nexara._RestoreFullbrightEffects then
+                pcall(Nexara._RestoreFullbrightEffects)
+            end
+            if Nexara._ClearWorldCustomLightingCache then Nexara._ClearWorldCustomLightingCache() end
                 if not (Config.SelectedWorldPreset or Config.Fullbright or Config.NoFog or Config.RemoveFog or Config.WorldCustom_Lighting or Config.WorldCustom_Fog or Config.WorldCustom_NoShadows) then
                     task.delay(1.2, function()
                         if Nexara._ScriptRunning and Nexara._CaptureGameLightingBaseline and not (Config.SelectedWorldPreset or Config.Fullbright or Config.NoFog or Config.RemoveFog or Config.WorldCustom_Lighting or Config.WorldCustom_Fog or Config.WorldCustom_NoShadows) then
