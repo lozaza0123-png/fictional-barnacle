@@ -18491,7 +18491,7 @@ do
 end
 local ApplyFullbrightNow
 do
-    local _fbCol = Color3.fromRGB(205, 205, 205)
+    local _fbCol = Color3.fromRGB(165, 165, 165)
     local _fbZero = Color3.new(0, 0, 0)
     local _fbDisabledCC = setmetatable({}, { __mode = "k" })
     local _restoreFullbrightEffects = LPH_NO_VIRTUALIZE(function()
@@ -18506,14 +18506,14 @@ do
     local _applyFullbrightCore = LPH_NO_VIRTUALIZE(function()
         if Lighting.Ambient ~= _fbCol then Lighting.Ambient = _fbCol end
         if Lighting.OutdoorAmbient ~= _fbCol then Lighting.OutdoorAmbient = _fbCol end
-        if Lighting.Brightness ~= 2.5 then Lighting.Brightness = 2.5 end
+        if Lighting.Brightness ~= 1.6 then Lighting.Brightness = 1.6 end
         if Lighting.ClockTime ~= 14 then Lighting.ClockTime = 14 end
-        if Lighting.ExposureCompensation ~= 0.2 then Lighting.ExposureCompensation = 0.2 end
+        if Lighting.ExposureCompensation ~= 0 then Lighting.ExposureCompensation = 0 end
         if Lighting.GlobalShadows ~= false then Lighting.GlobalShadows = false end
         if Lighting.ColorShift_Top ~= _fbZero then Lighting.ColorShift_Top = _fbZero end
         if Lighting.ColorShift_Bottom ~= _fbZero then Lighting.ColorShift_Bottom = _fbZero end
-        if Lighting.EnvironmentDiffuseScale ~= 1 then Lighting.EnvironmentDiffuseScale = 1 end
-        if Lighting.EnvironmentSpecularScale ~= 0.5 then Lighting.EnvironmentSpecularScale = 0.5 end
+        if Lighting.EnvironmentDiffuseScale ~= 0.45 then Lighting.EnvironmentDiffuseScale = 0.45 end
+        if Lighting.EnvironmentSpecularScale ~= 0.25 then Lighting.EnvironmentSpecularScale = 0.25 end
         -- Neutralize dark map ColorCorrectionEffects (e.g. Asylum/night maps) that crush brightness even when Ambient is high.
         for _, ch in ipairs(Lighting:GetChildren()) do
             if ch:IsA("ColorCorrectionEffect") and ch.Name:sub(1, 6) ~= "Nexara" and ch.Enabled then
