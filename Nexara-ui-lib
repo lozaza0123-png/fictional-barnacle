@@ -12,18 +12,59 @@ local LocalPlayer = Players.LocalPlayer
 local NexaraUI = {}
 NexaraUI.__index = NexaraUI
 
-local THEME = {
-    Bg = Color3.fromRGB(13, 14, 19),
-    Card = Color3.fromRGB(20, 21, 28),
-    Surface = Color3.fromRGB(27, 29, 38),
-    Hover = Color3.fromRGB(36, 39, 51),
-    Border = Color3.fromRGB(255, 255, 255),
-    Text = Color3.fromRGB(238, 240, 248),
-    SubText = Color3.fromRGB(142, 148, 168),
-    Muted = Color3.fromRGB(95, 100, 118),
-    TrackOff = Color3.fromRGB(42, 45, 58),
-    Accent = Color3.fromRGB(145, 95, 255),
-    Danger = Color3.fromRGB(235, 78, 92),
+local THEMES = {
+    Dark = {
+        Window = Color3.fromRGB(17, 17, 22),
+        Sidebar = Color3.fromRGB(14, 14, 18),
+        Card = Color3.fromRGB(22, 22, 29),
+        Control = Color3.fromRGB(28, 28, 37),
+        ControlHover = Color3.fromRGB(36, 36, 48),
+        Border = Color3.fromRGB(36, 36, 48),
+        Divider = Color3.fromRGB(30, 30, 40),
+        Text = Color3.fromRGB(236, 236, 244),
+        TextDim = Color3.fromRGB(122, 122, 138),
+        SectionTitle = Color3.fromRGB(108, 108, 124),
+        Rail = Color3.fromRGB(36, 36, 48),
+        CheckOff = Color3.fromRGB(28, 28, 37),
+        Danger = Color3.fromRGB(232, 76, 92),
+    },
+    Pitch = {
+        Window = Color3.fromRGB(10, 10, 13),
+        Sidebar = Color3.fromRGB(8, 8, 11),
+        Card = Color3.fromRGB(15, 15, 20),
+        Control = Color3.fromRGB(22, 22, 29),
+        ControlHover = Color3.fromRGB(30, 30, 40),
+        Border = Color3.fromRGB(30, 30, 40),
+        Divider = Color3.fromRGB(24, 24, 32),
+        Text = Color3.fromRGB(238, 238, 246),
+        TextDim = Color3.fromRGB(115, 115, 130),
+        SectionTitle = Color3.fromRGB(98, 98, 114),
+        Rail = Color3.fromRGB(30, 30, 40),
+        CheckOff = Color3.fromRGB(21, 21, 28),
+        Danger = Color3.fromRGB(232, 76, 92),
+    },
+}
+
+local ACCENT_PRESETS = {
+    Color3.fromRGB(110, 107, 232),
+    Color3.fromRGB(145, 95, 255),
+    Color3.fromRGB(78, 154, 245),
+    Color3.fromRGB(64, 196, 156),
+    Color3.fromRGB(240, 168, 66),
+    Color3.fromRGB(236, 86, 118),
+    Color3.fromRGB(228, 228, 238),
+}
+
+local TAB_GLYPHS = {
+    combat = "o",
+    aimbot = "o",
+    visuals = "*",
+    players = "@",
+    world = "#",
+    vehicle = ">",
+    misc = "=",
+    configs = "[]",
+    settings = "+",
 }
 
 local function make(cls, props, parent)
@@ -45,8 +86,8 @@ end
 
 local function addStroke(parent, col, transp, thick)
     return make("UIStroke", {
-        Color = col or THEME.Border,
-        Transparency = transp ~= nil and transp or 0.90,
+        Color = col,
+        Transparency = transp ~= nil and transp or 0,
         Thickness = thick or 1,
         ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
     }, parent)
@@ -214,6 +255,14 @@ local function makeDraggable(handle, target, conns, onTap)
     end))
 end
 
+local function pickTabGlyph(name)
+    local low = tostring(name or ""):lower()
+    for k, g in pairs(TAB_GLYPHS) do
+        if low:find(k, 1, true) then return g end
+    end
+    return ">"
+end
+
 function NexaraUI:CreateWindow(opts)
     opts = opts or {}
 
@@ -227,11 +276,17 @@ function NexaraUI:CreateWindow(opts)
     end
 
     local win = setmetatable({}, { __index = {} })
-    local accent = opts.Accent or (opts.Config and opts.Config.UI_AccentColor) or THEME.Accent
     local config = opts.Config or {}
+    local accent = opts.Accent or ACCENT_PRESETS[1]
+    if config.UI_AccentColor and typeof(config.UI_AccentColor) == "Color3" then
+        accent = config.UI_AccentColor
+    end
+    local themeName = (config.UI_Theme == "Pitch") and "Pitch" or "Dark"
+    local T = THEMES[themeName]
+    local userScale = math.clamp(tonumber(config.UI_Scale) or 100, 75, 115) / 100
     local cfgFolder = opts.ConfigFolder or "Nexara Config"
     local titleText = opts.Title or "NEXARA"
-    local badgeText = opts.Badge or ""
+    local badgeText = opts.Badge or "HUB"
     local toggleKey = opts.ToggleKey or config.MenuToggleKey or Enum.KeyCode.RightControl
     local onUnload = opts.OnUnload
     local isTouchDevice = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
@@ -248,14 +303,47 @@ function NexaraUI:CreateWindow(opts)
     local flags = {}
     local defaults = {}
     local keybindEntries = {}
+    local searchableRows = {}
+    local accentListeners = {}
+    local themeListeners = {}
     local capturingBind = nil
     local visible = true
     local destroyed = false
+    local activeProfileName = "None"
+    local autoloadProfileName = "None"
 
     local function track(sig, fn)
         local c = sig:Connect(fn)
         table.insert(conns, c)
         return c
+    end
+
+    local function onAccent(fn)
+        table.insert(accentListeners, fn)
+        pcall(fn, accent)
+    end
+
+    local function onTheme(fn)
+        table.insert(themeListeners, fn)
+        pcall(fn, T)
+    end
+
+    local function setAccent(col)
+        accent = col
+        config.UI_AccentColor = col
+        for _, fn in ipairs(accentListeners) do
+            pcall(fn, col)
+        end
+    end
+
+    local function setTheme(name)
+        if not THEMES[name] then return end
+        themeName = name
+        config.UI_Theme = name
+        T = THEMES[name]
+        for _, fn in ipairs(themeListeners) do
+            pcall(fn, T)
+        end
     end
 
     local guiParent = getGuiParent()
@@ -270,26 +358,32 @@ function NexaraUI:CreateWindow(opts)
         DisplayOrder = 50,
     }, guiParent)
 
-    local WIN_W, WIN_H = 580, 405
+    local WIN_W, WIN_H = 680, 445
+    local SIDE_W = 156
+
     local main = make("Frame", {
         Name = "Main",
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
         Size = UDim2.fromOffset(WIN_W, WIN_H),
-        BackgroundColor3 = THEME.Bg,
-        BackgroundTransparency = 0.08,
+        BackgroundColor3 = T.Window,
+        BackgroundTransparency = 0.03,
         BorderSizePixel = 0,
         ClipsDescendants = false,
     }, gui)
     addCorner(main, 14)
-    addStroke(main, THEME.Border, 0.87, 1)
+    local mainStroke = addStroke(main, T.Border, 0, 1)
+    onTheme(function(th)
+        main.BackgroundColor3 = th.Window
+        mainStroke.Color = th.Border
+    end)
 
     local mainScale = make("UIScale", { Scale = 1 }, main)
     local function updateResponsiveScale()
         local cam = Workspace.CurrentCamera
         local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
-        local s = math.min((vp.X * 0.90) / WIN_W, (vp.Y * 0.84) / WIN_H, 1)
-        mainScale.Scale = math.clamp(s, 0.55, 1)
+        local fit = math.min((vp.X * 0.92) / WIN_W, (vp.Y * 0.86) / WIN_H, 1)
+        mainScale.Scale = math.clamp(fit * userScale, 0.52, 1.15)
     end
     updateResponsiveScale()
     do
@@ -299,152 +393,426 @@ function NexaraUI:CreateWindow(opts)
         end
     end
 
-    local header = make("Frame", {
-        Name = "Header",
-        Size = UDim2.new(1, 0, 0, 42),
-        BackgroundTransparency = 1,
+    local sidebar = make("Frame", {
+        Name = "Sidebar",
+        Size = UDim2.new(0, SIDE_W, 1, 0),
+        BackgroundColor3 = T.Sidebar,
+        BackgroundTransparency = 0.02,
         BorderSizePixel = 0,
     }, main)
+    addCorner(sidebar, 14)
+    local sideMask = make("Frame", {
+        AnchorPoint = Vector2.new(1, 0),
+        Position = UDim2.new(1, 0, 0, 0),
+        Size = UDim2.new(0, 14, 1, 0),
+        BackgroundColor3 = T.Sidebar,
+        BackgroundTransparency = 0.02,
+        BorderSizePixel = 0,
+    }, sidebar)
+    local sideLine = make("Frame", {
+        AnchorPoint = Vector2.new(1, 0),
+        Position = UDim2.new(1, 0, 0, 0),
+        Size = UDim2.new(0, 1, 1, 0),
+        BackgroundColor3 = T.Divider,
+        BorderSizePixel = 0,
+    }, sidebar)
+    onTheme(function(th)
+        sidebar.BackgroundColor3 = th.Sidebar
+        sideMask.BackgroundColor3 = th.Sidebar
+        sideLine.BackgroundColor3 = th.Divider
+    end)
 
-    local brandRow = make("Frame", {
-        Position = UDim2.fromOffset(14, 0),
-        Size = UDim2.new(0.6, 0, 1, 0),
+    local searchWrap = make("Frame", {
+        Position = UDim2.fromOffset(10, 11),
+        Size = UDim2.new(1, -20, 0, 28),
+        BackgroundColor3 = T.Card,
+        BorderSizePixel = 0,
+    }, sidebar)
+    addCorner(searchWrap, 7)
+    local searchStroke = addStroke(searchWrap, T.Border, 0, 1)
+    onTheme(function(th)
+        searchWrap.BackgroundColor3 = th.Card
+        searchStroke.Color = th.Border
+    end)
+
+    local searchBox = make("TextBox", {
+        Position = UDim2.fromOffset(9, 0),
+        Size = UDim2.new(1, -18, 1, 0),
         BackgroundTransparency = 1,
-    }, header)
+        Text = "",
+        PlaceholderText = "Search elements",
+        PlaceholderColor3 = T.TextDim,
+        Font = Enum.Font.GothamMedium,
+        TextSize = 11,
+        TextColor3 = T.Text,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        ClearTextOnFocus = false,
+    }, searchWrap)
+
+    local brandFrame = make("Frame", {
+        Position = UDim2.fromOffset(12, 48),
+        Size = UDim2.new(1, -24, 0, 28),
+        BackgroundTransparency = 1,
+    }, sidebar)
     make("UIListLayout", {
         FillDirection = Enum.FillDirection.Horizontal,
         VerticalAlignment = Enum.VerticalAlignment.Center,
-        Padding = UDim.new(0, 8),
-    }, brandRow)
-
-    local dot = make("Frame", {
-        Size = UDim2.fromOffset(8, 8),
-        BackgroundColor3 = accent,
-        BorderSizePixel = 0,
-    }, brandRow)
-    addCorner(dot, 4)
+        Padding = UDim.new(0, 0),
+    }, brandFrame)
 
     make("TextLabel", {
         AutomaticSize = Enum.AutomaticSize.X,
-        Size = UDim2.fromOffset(0, 20),
+        Size = UDim2.fromOffset(0, 26),
         BackgroundTransparency = 1,
-        Text = titleText,
-        Font = Enum.Font.GothamBold,
-        TextSize = 14,
-        TextColor3 = THEME.Text,
+        Text = string.upper(titleText),
+        Font = Enum.Font.GothamBlack,
+        TextSize = 17,
+        TextColor3 = T.Text,
         TextXAlignment = Enum.TextXAlignment.Left,
-    }, brandRow)
+    }, brandFrame)
 
-    if badgeText ~= "" then
-        local badge = make("TextLabel", {
-            AutomaticSize = Enum.AutomaticSize.X,
-            Size = UDim2.fromOffset(0, 18),
-            BackgroundColor3 = accent,
-            BackgroundTransparency = 0.82,
-            Text = badgeText,
-            Font = Enum.Font.GothamBold,
-            TextSize = 10,
-            TextColor3 = accent,
-        }, brandRow)
-        addCorner(badge, 6)
-        addStroke(badge, accent, 0.55, 1)
-        make("UIPadding", { PaddingLeft = UDim.new(0, 7), PaddingRight = UDim.new(0, 7) }, badge)
-    end
-
-    local ctrlRow = make("Frame", {
-        AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, -12, 0.5, 0),
-        Size = UDim2.fromOffset(58, 24),
+    local brandSuffix = make("TextLabel", {
+        AutomaticSize = Enum.AutomaticSize.X,
+        Size = UDim2.fromOffset(0, 26),
         BackgroundTransparency = 1,
-    }, header)
+        Text = string.upper(badgeText),
+        Font = Enum.Font.GothamBlack,
+        TextSize = 17,
+        TextColor3 = accent,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    }, brandFrame)
+    onAccent(function(c) brandSuffix.TextColor3 = c end)
+
+    local navList = make("ScrollingFrame", {
+        Name = "NavList",
+        Position = UDim2.fromOffset(8, 86),
+        Size = UDim2.new(1, -16, 1, -96),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ScrollBarThickness = 0,
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        CanvasSize = UDim2.new(0, 0, 0, 0),
+    }, sidebar)
+    make("UIListLayout", {
+        FillDirection = Enum.FillDirection.Vertical,
+        Padding = UDim.new(0, 4),
+    }, navList)
+
+    local contentPane = make("Frame", {
+        Name = "ContentPane",
+        Position = UDim2.fromOffset(SIDE_W, 0),
+        Size = UDim2.new(1, -SIDE_W, 1, 0),
+        BackgroundTransparency = 1,
+    }, main)
+
+    local topBar = make("Frame", {
+        Name = "TopBar",
+        Size = UDim2.new(1, 0, 0, 44),
+        BackgroundTransparency = 1,
+    }, contentPane)
+
+    local gearBtn = make("TextButton", {
+        Position = UDim2.fromOffset(14, 10),
+        Size = UDim2.fromOffset(26, 26),
+        BackgroundColor3 = T.Card,
+        BackgroundTransparency = 0.25,
+        Text = "*",
+        Font = Enum.Font.GothamBold,
+        TextSize = 16,
+        TextColor3 = T.TextDim,
+        AutoButtonColor = false,
+    }, topBar)
+    addCorner(gearBtn, 7)
+    local gearStroke = addStroke(gearBtn, T.Border, 0.2, 1)
+    onTheme(function(th)
+        gearBtn.BackgroundColor3 = th.Card
+        gearStroke.Color = th.Border
+    end)
+
+    local topRight = make("Frame", {
+        AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, -14, 0.5, 0),
+        Size = UDim2.fromOffset(92, 28),
+        BackgroundTransparency = 1,
+    }, topBar)
     make("UIListLayout", {
         FillDirection = Enum.FillDirection.Horizontal,
         HorizontalAlignment = Enum.HorizontalAlignment.Right,
         VerticalAlignment = Enum.VerticalAlignment.Center,
-        Padding = UDim.new(0, 6),
-    }, ctrlRow)
+        Padding = UDim.new(0, 8),
+    }, topRight)
 
-    local function makeHeaderBtn(txt, hoverCol)
-        local b = make("TextButton", {
-            Size = UDim2.fromOffset(24, 24),
-            BackgroundColor3 = THEME.Surface,
-            BackgroundTransparency = 0.25,
-            Text = txt,
-            Font = Enum.Font.GothamBold,
-            TextSize = 13,
-            TextColor3 = THEME.SubText,
-            AutoButtonColor = false,
-        }, ctrlRow)
-        addCorner(b, 7)
-        track(b.MouseEnter, function()
-            tween(b, 0.12, { BackgroundColor3 = hoverCol or THEME.Hover, TextColor3 = THEME.Text })
-        end)
-        track(b.MouseLeave, function()
-            tween(b, 0.12, { BackgroundColor3 = THEME.Surface, TextColor3 = THEME.SubText })
-        end)
-        return b
-    end
+    local minBtn = make("TextButton", {
+        Size = UDim2.fromOffset(24, 24),
+        BackgroundColor3 = T.Card,
+        Text = "-",
+        Font = Enum.Font.GothamBold,
+        TextSize = 14,
+        TextColor3 = T.TextDim,
+        AutoButtonColor = false,
+        LayoutOrder = 1,
+    }, topRight)
+    addCorner(minBtn, 7)
+    local minStroke = addStroke(minBtn, T.Border, 0.2, 1)
+    onTheme(function(th)
+        minBtn.BackgroundColor3 = th.Card
+        minStroke.Color = th.Border
+    end)
 
-    local minBtn = makeHeaderBtn("-", THEME.Hover)
-    local closeBtn = makeHeaderBtn("x", THEME.Danger)
-
-    make("Frame", {
-        Position = UDim2.new(0, 12, 0, 42),
-        Size = UDim2.new(1, -24, 0, 1),
-        BackgroundColor3 = THEME.Border,
-        BackgroundTransparency = 0.92,
+    local avatarWrap = make("Frame", {
+        Size = UDim2.fromOffset(26, 26),
+        BackgroundColor3 = T.Card,
         BorderSizePixel = 0,
-    }, main)
+        ClipsDescendants = true,
+        LayoutOrder = 2,
+    }, topRight)
+    addCorner(avatarWrap, 13)
+    local avatarStroke = addStroke(avatarWrap, accent, 0.35, 1.2)
+    onAccent(function(c) avatarStroke.Color = c end)
 
-    local tabBar = make("ScrollingFrame", {
-        Name = "TabBar",
-        Position = UDim2.new(0, 12, 0, 49),
-        Size = UDim2.new(1, -24, 0, 32),
+    local avatarImg = make("ImageLabel", {
+        Size = UDim2.fromScale(1, 1),
         BackgroundTransparency = 1,
+        Image = "",
+    }, avatarWrap)
+    addCorner(avatarImg, 13)
+    task.spawn(function()
+        if LocalPlayer and LocalPlayer.UserId then
+            local ok, url = pcall(Players.GetUserThumbnailAsync, Players, LocalPlayer.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size60x60)
+            if ok and type(url) == "string" and avatarImg.Parent then
+                avatarImg.Image = url
+            end
+        end
+    end)
+
+    local topDivider = make("Frame", {
+        Position = UDim2.new(0, 14, 0, 44),
+        Size = UDim2.new(1, -28, 0, 1),
+        BackgroundColor3 = T.Divider,
         BorderSizePixel = 0,
-        ScrollBarThickness = 0,
-        ScrollingDirection = Enum.ScrollingDirection.X,
-        AutomaticCanvasSize = Enum.AutomaticSize.X,
-        CanvasSize = UDim2.new(0, 0, 0, 0),
-    }, main)
-    make("UIListLayout", {
-        FillDirection = Enum.FillDirection.Horizontal,
-        VerticalAlignment = Enum.VerticalAlignment.Center,
-        Padding = UDim.new(0, 6),
-    }, tabBar)
+    }, contentPane)
+    onTheme(function(th) topDivider.BackgroundColor3 = th.Divider end)
 
     local bodyWrap = make("Frame", {
         Name = "Body",
-        Position = UDim2.new(0, 12, 0, 88),
-        Size = UDim2.new(1, -24, 1, -100),
+        Position = UDim2.new(0, 14, 0, 52),
+        Size = UDim2.new(1, -28, 1, -64),
         BackgroundTransparency = 1,
         ClipsDescendants = true,
-    }, main)
+    }, contentPane)
 
-    makeDraggable(header, main, conns)
+    makeDraggable(topBar, main, conns)
+    makeDraggable(brandFrame, main, conns)
+
+    local appPop = make("Frame", {
+        Name = "AppSettingsPopover",
+        Position = UDim2.fromOffset(SIDE_W + 14, 42),
+        Size = UDim2.fromOffset(214, 174),
+        BackgroundColor3 = T.Card,
+        BorderSizePixel = 0,
+        Visible = false,
+        ZIndex = 45,
+    }, main)
+    addCorner(appPop, 10)
+    local appPopStroke = addStroke(appPop, T.Border, 0, 1)
+    onTheme(function(th)
+        appPop.BackgroundColor3 = th.Card
+        appPopStroke.Color = th.Border
+    end)
+    make("UIPadding", { PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 10), PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) }, appPop)
+
+    make("TextLabel", {
+        Size = UDim2.new(1, -20, 0, 16),
+        BackgroundTransparency = 1,
+        Text = "Application settings",
+        Font = Enum.Font.GothamBold,
+        TextSize = 12,
+        TextColor3 = T.Text,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        ZIndex = 46,
+    }, appPop)
+
+    local appPopClose = make("TextButton", {
+        AnchorPoint = Vector2.new(1, 0),
+        Position = UDim2.new(1, 0, 0, -2),
+        Size = UDim2.fromOffset(20, 20),
+        BackgroundTransparency = 1,
+        Text = "x",
+        Font = Enum.Font.GothamBold,
+        TextSize = 13,
+        TextColor3 = T.TextDim,
+        AutoButtonColor = false,
+        ZIndex = 46,
+    }, appPop)
+    track(appPopClose.MouseButton1Click, function() appPop.Visible = false end)
+
+    local themeRow = make("Frame", {
+        Position = UDim2.fromOffset(0, 26),
+        Size = UDim2.new(1, 0, 0, 26),
+        BackgroundColor3 = T.Sidebar,
+        BorderSizePixel = 0,
+        ZIndex = 46,
+    }, appPop)
+    addCorner(themeRow, 7)
+    local themeBtns = {}
+    for idx, tName in ipairs({ "Dark", "Pitch" }) do
+        local tb = make("TextButton", {
+            Position = UDim2.new((idx - 1) * 0.5, 2, 0, 2),
+            Size = UDim2.new(0.5, -4, 1, -4),
+            BackgroundColor3 = (themeName == tName) and T.Control or T.Sidebar,
+            Text = tName,
+            Font = Enum.Font.GothamBold,
+            TextSize = 11,
+            TextColor3 = (themeName == tName) and T.Text or T.TextDim,
+            AutoButtonColor = false,
+            ZIndex = 47,
+        }, themeRow)
+        addCorner(tb, 5)
+        themeBtns[tName] = tb
+        track(tb.MouseButton1Click, function()
+            setTheme(tName)
+            for k, b in pairs(themeBtns) do
+                b.BackgroundColor3 = (k == tName) and T.Control or T.Sidebar
+                b.TextColor3 = (k == tName) and T.Text or T.TextDim
+            end
+        end)
+    end
+
+    make("TextLabel", {
+        Position = UDim2.fromOffset(0, 62),
+        Size = UDim2.new(1, 0, 0, 14),
+        BackgroundTransparency = 1,
+        Text = "Accent color",
+        Font = Enum.Font.GothamMedium,
+        TextSize = 10,
+        TextColor3 = T.TextDim,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        ZIndex = 46,
+    }, appPop)
+
+    local swatchRow = make("Frame", {
+        Position = UDim2.fromOffset(0, 80),
+        Size = UDim2.new(1, 0, 0, 22),
+        BackgroundTransparency = 1,
+        ZIndex = 46,
+    }, appPop)
+    make("UIListLayout", {
+        FillDirection = Enum.FillDirection.Horizontal,
+        VerticalAlignment = Enum.VerticalAlignment.Center,
+        Padding = UDim.new(0, 7),
+    }, swatchRow)
+
+    local accentDots = {}
+    for _, col in ipairs(ACCENT_PRESETS) do
+        local dBtn = make("TextButton", {
+            Size = UDim2.fromOffset(18, 18),
+            BackgroundColor3 = col,
+            Text = "",
+            AutoButtonColor = false,
+            ZIndex = 47,
+        }, swatchRow)
+        addCorner(dBtn, 9)
+        local dStroke = addStroke(dBtn, Color3.new(1, 1, 1), 0.8, 1.5)
+        table.insert(accentDots, { btn = dBtn, stroke = dStroke, col = col })
+        track(dBtn.MouseButton1Click, function()
+            setAccent(col)
+            for _, it in ipairs(accentDots) do
+                it.stroke.Transparency = (it.col == col) and 0.05 or 0.82
+            end
+        end)
+    end
+
+    local dpiLbl = make("TextLabel", {
+        Position = UDim2.fromOffset(0, 112),
+        Size = UDim2.new(1, 0, 0, 14),
+        BackgroundTransparency = 1,
+        Text = string.format("DPI Scale   %d%%", math.floor(userScale * 100 + 0.5)),
+        Font = Enum.Font.GothamMedium,
+        TextSize = 10,
+        TextColor3 = T.TextDim,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        ZIndex = 46,
+    }, appPop)
+
+    local dpiHit = make("Frame", {
+        Position = UDim2.fromOffset(0, 130),
+        Size = UDim2.new(1, 0, 0, 18),
+        BackgroundTransparency = 1,
+        ZIndex = 46,
+    }, appPop)
+    local dpiRail = make("Frame", {
+        AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.new(0, 0, 0.5, 0),
+        Size = UDim2.new(1, 0, 0, 3),
+        BackgroundColor3 = T.Rail,
+        BorderSizePixel = 0,
+        ZIndex = 46,
+    }, dpiHit)
+    addCorner(dpiRail, 2)
+    local dpiPct0 = (userScale - 0.75) / 0.40
+    local dpiFill = make("Frame", {
+        Size = UDim2.new(dpiPct0, 0, 1, 0),
+        BackgroundColor3 = accent,
+        BorderSizePixel = 0,
+        ZIndex = 47,
+    }, dpiRail)
+    addCorner(dpiFill, 2)
+    onAccent(function(c) dpiFill.BackgroundColor3 = c end)
+    local dpiThumb = make("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.new(dpiPct0, 0, 0.5, 0),
+        Size = UDim2.fromOffset(10, 10),
+        BackgroundColor3 = Color3.new(1, 1, 1),
+        BorderSizePixel = 0,
+        ZIndex = 48,
+    }, dpiRail)
+    addCorner(dpiThumb, 5)
+
+    local dpiDrag = false
+    local function applyDpiPos(pos)
+        local r = math.clamp((pos.X - dpiRail.AbsolutePosition.X) / math.max(dpiRail.AbsoluteSize.X, 1), 0, 1)
+        local pctVal = math.floor((75 + r * 40) / 5 + 0.5) * 5
+        userScale = pctVal / 100
+        config.UI_Scale = pctVal
+        local nr = (pctVal - 75) / 40
+        dpiFill.Size = UDim2.new(nr, 0, 1, 0)
+        dpiThumb.Position = UDim2.new(nr, 0, 0.5, 0)
+        dpiLbl.Text = string.format("DPI Scale   %d%%", pctVal)
+        updateResponsiveScale()
+    end
+    track(dpiHit.InputBegan, function(inp) if isDragStart(inp) then dpiDrag = true; applyDpiPos(inp.Position) end end)
+    track(UserInputService.InputChanged, function(inp) if dpiDrag and isDragMove(inp) then applyDpiPos(inp.Position) end end)
+    track(UserInputService.InputEnded, function(inp) if dpiDrag and isDragStart(inp) then dpiDrag = false end end)
+
+    track(gearBtn.MouseButton1Click, function()
+        appPop.Visible = not appPop.Visible
+    end)
 
     local mobBtn = make("TextButton", {
         Name = "MobileToggle",
         AnchorPoint = Vector2.new(0.5, 0),
         Position = UDim2.new(0.5, 0, 0, 14),
-        Size = UDim2.fromOffset(92, 30),
-        BackgroundColor3 = THEME.Bg,
-        BackgroundTransparency = 0.12,
-        Text = titleText,
-        Font = Enum.Font.GothamBold,
+        Size = UDim2.fromOffset(96, 30),
+        BackgroundColor3 = T.Sidebar,
+        BackgroundTransparency = 0.08,
+        Text = string.upper(titleText),
+        Font = Enum.Font.GothamBlack,
         TextSize = 12,
-        TextColor3 = THEME.Text,
+        TextColor3 = T.Text,
         AutoButtonColor = false,
         Visible = config.ShowMobileButton == true,
         ZIndex = 20,
     }, gui)
     addCorner(mobBtn, 15)
-    addStroke(mobBtn, accent, 0.35, 1.2)
+    local mobStroke = addStroke(mobBtn, accent, 0.2, 1.3)
+    onAccent(function(c) mobStroke.Color = c end)
+    onTheme(function(th) mobBtn.BackgroundColor3 = th.Sidebar end)
 
     local function setMenuVisible(state)
         visible = state == true
         main.Visible = visible
         if not visible then
+            appPop.Visible = false
             local cp = gui:FindFirstChild("Nexara_ColorPopover")
             if cp then cp.Visible = false end
         end
@@ -453,7 +821,6 @@ function NexaraUI:CreateWindow(opts)
     makeDraggable(mobBtn, mobBtn, conns, function()
         setMenuVisible(not visible)
     end)
-
     track(minBtn.MouseButton1Click, function()
         setMenuVisible(false)
     end)
@@ -463,74 +830,84 @@ function NexaraUI:CreateWindow(opts)
         Position = UDim2.fromOffset(14, 14),
         AutomaticSize = Enum.AutomaticSize.X,
         Size = UDim2.fromOffset(0, 26),
-        BackgroundColor3 = THEME.Bg,
-        BackgroundTransparency = 0.14,
+        BackgroundColor3 = T.Sidebar,
+        BackgroundTransparency = 0.08,
         BorderSizePixel = 0,
         Visible = config.ShowWatermark == true,
         ZIndex = 15,
     }, gui)
-    addCorner(watermark, 9)
-    addStroke(watermark, THEME.Border, 0.88, 1)
+    addCorner(watermark, 8)
+    local wmStroke = addStroke(watermark, T.Border, 0, 1)
+    onTheme(function(th)
+        watermark.BackgroundColor3 = th.Sidebar
+        wmStroke.Color = th.Border
+    end)
     make("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10) }, watermark)
-    local wmLayout = make("UIListLayout", {
+    make("UIListLayout", {
         FillDirection = Enum.FillDirection.Horizontal,
         VerticalAlignment = Enum.VerticalAlignment.Center,
-        Padding = UDim.new(0, 7),
+        Padding = UDim.new(0, 6),
     }, watermark)
-    local _ = wmLayout
 
-    local wmDot = make("Frame", {
-        Size = UDim2.fromOffset(6, 6),
+    local wmBar = make("Frame", {
+        Size = UDim2.fromOffset(3, 12),
         BackgroundColor3 = accent,
         BorderSizePixel = 0,
     }, watermark)
-    addCorner(wmDot, 3)
+    addCorner(wmBar, 2)
+    onAccent(function(c) wmBar.BackgroundColor3 = c end)
 
-    local wmTitle = make("TextLabel", {
+    make("TextLabel", {
         AutomaticSize = Enum.AutomaticSize.X,
         Size = UDim2.fromOffset(0, 20),
         BackgroundTransparency = 1,
-        Text = titleText .. (badgeText ~= "" and ("  |  " .. badgeText) or ""),
-        Font = Enum.Font.GothamBold,
+        Text = string.upper(titleText),
+        Font = Enum.Font.GothamBlack,
         TextSize = 11,
-        TextColor3 = THEME.Text,
+        TextColor3 = T.Text,
     }, watermark)
-    local _ = wmTitle
+
+    local wmBadge = make("TextLabel", {
+        AutomaticSize = Enum.AutomaticSize.X,
+        Size = UDim2.fromOffset(0, 20),
+        BackgroundTransparency = 1,
+        Text = string.upper(badgeText),
+        Font = Enum.Font.GothamBlack,
+        TextSize = 11,
+        TextColor3 = accent,
+    }, watermark)
+    onAccent(function(c) wmBadge.TextColor3 = c end)
 
     local wmStats = make("TextLabel", {
         AutomaticSize = Enum.AutomaticSize.X,
         Size = UDim2.fromOffset(0, 20),
         BackgroundTransparency = 1,
-        Text = "60 fps  |  0 ms",
+        Text = "|  60 fps  |  0 ms",
         Font = Enum.Font.GothamMedium,
         TextSize = 11,
-        TextColor3 = THEME.SubText,
+        TextColor3 = T.TextDim,
     }, watermark)
     makeDraggable(watermark, watermark, conns)
 
     local kbHud = make("Frame", {
         Name = "KeybindsHUD",
         Position = UDim2.new(0, 14, 0.5, -60),
-        Size = UDim2.fromOffset(172, 28),
+        Size = UDim2.fromOffset(176, 28),
         AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundColor3 = THEME.Bg,
-        BackgroundTransparency = 0.14,
+        BackgroundColor3 = T.Sidebar,
+        BackgroundTransparency = 0.08,
         BorderSizePixel = 0,
         Visible = config.ShowKeybindsList == true,
         ZIndex = 15,
     }, gui)
     addCorner(kbHud, 10)
-    addStroke(kbHud, THEME.Border, 0.88, 1)
-    make("UIPadding", {
-        PaddingTop = UDim.new(0, 7),
-        PaddingBottom = UDim.new(0, 7),
-        PaddingLeft = UDim.new(0, 10),
-        PaddingRight = UDim.new(0, 10),
-    }, kbHud)
-    make("UIListLayout", {
-        FillDirection = Enum.FillDirection.Vertical,
-        Padding = UDim.new(0, 4),
-    }, kbHud)
+    local kbStroke = addStroke(kbHud, T.Border, 0, 1)
+    onTheme(function(th)
+        kbHud.BackgroundColor3 = th.Sidebar
+        kbStroke.Color = th.Border
+    end)
+    make("UIPadding", { PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8), PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10) }, kbHud)
+    make("UIListLayout", { FillDirection = Enum.FillDirection.Vertical, Padding = UDim.new(0, 5) }, kbHud)
 
     local kbHead = make("TextLabel", {
         Size = UDim2.new(1, 0, 0, 14),
@@ -541,6 +918,7 @@ function NexaraUI:CreateWindow(opts)
         TextColor3 = accent,
         TextXAlignment = Enum.TextXAlignment.Left,
     }, kbHud)
+    onAccent(function(c) kbHead.TextColor3 = c end)
     makeDraggable(kbHead, kbHud, conns)
 
     local kbRows = make("Frame", {
@@ -548,10 +926,7 @@ function NexaraUI:CreateWindow(opts)
         AutomaticSize = Enum.AutomaticSize.Y,
         BackgroundTransparency = 1,
     }, kbHud)
-    make("UIListLayout", {
-        FillDirection = Enum.FillDirection.Vertical,
-        Padding = UDim.new(0, 3),
-    }, kbRows)
+    make("UIListLayout", { FillDirection = Enum.FillDirection.Vertical, Padding = UDim.new(0, 3) }, kbRows)
 
     local function refreshKeybindsHUD()
         kbHud.Visible = (config.ShowKeybindsList == true)
@@ -564,40 +939,42 @@ function NexaraUI:CreateWindow(opts)
             if entry.key and entry.isActive() then
                 count = count + 1
                 local r = make("Frame", {
-                    Size = UDim2.new(1, 0, 0, 16),
+                    Size = UDim2.new(1, 0, 0, 18),
                     BackgroundTransparency = 1,
                 }, kbRows)
                 make("TextLabel", {
-                    Size = UDim2.new(1, -48, 1, 0),
+                    Size = UDim2.new(1, -50, 1, 0),
                     BackgroundTransparency = 1,
                     Text = entry.name,
                     Font = Enum.Font.GothamMedium,
                     TextSize = 11,
-                    TextColor3 = THEME.Text,
+                    TextColor3 = T.Text,
                     TextXAlignment = Enum.TextXAlignment.Left,
                     TextTruncate = Enum.TextTruncate.AtEnd,
                 }, r)
-                make("TextLabel", {
-                    AnchorPoint = Vector2.new(1, 0),
-                    Position = UDim2.new(1, 0, 0, 0),
-                    Size = UDim2.fromOffset(46, 16),
-                    BackgroundTransparency = 1,
-                    Text = "[" .. formatKey(entry.key) .. "]",
+                local pill = make("TextLabel", {
+                    AnchorPoint = Vector2.new(1, 0.5),
+                    Position = UDim2.new(1, 0, 0.5, 0),
+                    AutomaticSize = Enum.AutomaticSize.X,
+                    Size = UDim2.fromOffset(0, 16),
+                    BackgroundColor3 = T.Control,
+                    Text = formatKey(entry.key),
                     Font = Enum.Font.GothamBold,
-                    TextSize = 10,
-                    TextColor3 = THEME.SubText,
-                    TextXAlignment = Enum.TextXAlignment.Right,
+                    TextSize = 9,
+                    TextColor3 = T.TextDim,
                 }, r)
+                addCorner(pill, 4)
+                make("UIPadding", { PaddingLeft = UDim.new(0, 5), PaddingRight = UDim.new(0, 5) }, pill)
             end
         end
         if count == 0 then
             make("TextLabel", {
-                Size = UDim2.new(1, 0, 0, 15),
+                Size = UDim2.new(1, 0, 0, 14),
                 BackgroundTransparency = 1,
                 Text = "None active",
                 Font = Enum.Font.Gotham,
                 TextSize = 11,
-                TextColor3 = THEME.Muted,
+                TextColor3 = T.TextDim,
                 TextXAlignment = Enum.TextXAlignment.Left,
             }, kbRows)
         end
@@ -616,7 +993,7 @@ function NexaraUI:CreateWindow(opts)
                 local item = Stats.Network.ServerStatsItem["Data Ping"]
                 if item then ping = math.floor(item:GetValue() + 0.5) end
             end)
-            wmStats.Text = string.format("%d fps  |  %d ms", fps, ping)
+            wmStats.Text = string.format("|  %d fps  |  %d ms", fps, ping)
             fpsAccum = 0
             fpsFrames = 0
             lastWmAt = now
@@ -625,15 +1002,18 @@ function NexaraUI:CreateWindow(opts)
 
     local colorPop = make("Frame", {
         Name = "Nexara_ColorPopover",
-        Size = UDim2.fromOffset(186, 166),
-        BackgroundColor3 = THEME.Card,
-        BackgroundTransparency = 0.04,
+        Size = UDim2.fromOffset(188, 168),
+        BackgroundColor3 = T.Card,
         BorderSizePixel = 0,
         Visible = false,
-        ZIndex = 40,
+        ZIndex = 50,
     }, gui)
     addCorner(colorPop, 10)
-    addStroke(colorPop, THEME.Border, 0.82, 1)
+    local cpStroke = addStroke(colorPop, T.Border, 0, 1)
+    onTheme(function(th)
+        colorPop.BackgroundColor3 = th.Card
+        cpStroke.Color = th.Border
+    end)
 
     local cpH, cpS, cpV = 0, 1, 1
     local cpCallback = nil
@@ -641,11 +1021,11 @@ function NexaraUI:CreateWindow(opts)
 
     local svBox = make("Frame", {
         Position = UDim2.fromOffset(10, 10),
-        Size = UDim2.fromOffset(138, 118),
+        Size = UDim2.fromOffset(140, 118),
         BackgroundColor3 = Color3.fromHSV(0, 1, 1),
         BorderSizePixel = 0,
         ClipsDescendants = true,
-        ZIndex = 41,
+        ZIndex = 51,
     }, colorPop)
     addCorner(svBox, 6)
 
@@ -653,7 +1033,7 @@ function NexaraUI:CreateWindow(opts)
         Size = UDim2.fromScale(1, 1),
         BackgroundColor3 = Color3.new(1, 1, 1),
         BorderSizePixel = 0,
-        ZIndex = 42,
+        ZIndex = 52,
     }, svBox)
     make("UIGradient", {
         Transparency = NumberSequence.new({
@@ -666,7 +1046,7 @@ function NexaraUI:CreateWindow(opts)
         Size = UDim2.fromScale(1, 1),
         BackgroundColor3 = Color3.new(0, 0, 0),
         BorderSizePixel = 0,
-        ZIndex = 43,
+        ZIndex = 53,
     }, svBox)
     make("UIGradient", {
         Rotation = 90,
@@ -681,18 +1061,18 @@ function NexaraUI:CreateWindow(opts)
         Size = UDim2.fromOffset(10, 10),
         BackgroundColor3 = Color3.new(1, 1, 1),
         BorderSizePixel = 0,
-        ZIndex = 45,
+        ZIndex = 55,
     }, svBox)
     addCorner(svDot, 5)
     addStroke(svDot, Color3.new(0, 0, 0), 0.2, 1.5)
 
     local hueBar = make("Frame", {
-        Position = UDim2.fromOffset(156, 10),
+        Position = UDim2.fromOffset(158, 10),
         Size = UDim2.fromOffset(18, 118),
         BackgroundColor3 = Color3.new(1, 1, 1),
         BorderSizePixel = 0,
         ClipsDescendants = true,
-        ZIndex = 41,
+        ZIndex = 51,
     }, colorPop)
     addCorner(hueBar, 6)
     make("UIGradient", {
@@ -714,38 +1094,37 @@ function NexaraUI:CreateWindow(opts)
         Size = UDim2.new(1, 2, 0, 4),
         BackgroundColor3 = Color3.new(1, 1, 1),
         BorderSizePixel = 0,
-        ZIndex = 45,
+        ZIndex = 55,
     }, hueBar)
     addCorner(hueLine, 2)
     addStroke(hueLine, Color3.new(0, 0, 0), 0.3, 1)
 
     local hexLabel = make("TextLabel", {
         Position = UDim2.fromOffset(10, 136),
-        Size = UDim2.fromOffset(110, 20),
-        BackgroundColor3 = THEME.Surface,
+        Size = UDim2.fromOffset(112, 22),
+        BackgroundColor3 = T.Control,
         Text = "#FFFFFF",
         Font = Enum.Font.GothamMedium,
         TextSize = 11,
-        TextColor3 = THEME.Text,
-        ZIndex = 41,
+        TextColor3 = T.Text,
+        ZIndex = 51,
     }, colorPop)
     addCorner(hexLabel, 6)
 
     local cpClose = make("TextButton", {
-        Position = UDim2.fromOffset(126, 136),
-        Size = UDim2.fromOffset(48, 20),
-        BackgroundColor3 = THEME.Surface,
+        Position = UDim2.fromOffset(128, 136),
+        Size = UDim2.fromOffset(48, 22),
+        BackgroundColor3 = accent,
         Text = "Done",
         Font = Enum.Font.GothamBold,
         TextSize = 10,
-        TextColor3 = THEME.Text,
+        TextColor3 = Color3.new(1, 1, 1),
         AutoButtonColor = false,
-        ZIndex = 41,
+        ZIndex = 51,
     }, colorPop)
     addCorner(cpClose, 6)
-    track(cpClose.MouseButton1Click, function()
-        colorPop.Visible = false
-    end)
+    onAccent(function(c) cpClose.BackgroundColor3 = c end)
+    track(cpClose.MouseButton1Click, function() colorPop.Visible = false end)
 
     local function applyColorPickerVisual(fireCb)
         local col = Color3.fromHSV(cpH, cpS, cpV)
@@ -763,10 +1142,8 @@ function NexaraUI:CreateWindow(opts)
 
     local dragSV, dragHue = false, false
     local function updateSV(pos)
-        local rx = math.clamp((pos.X - svBox.AbsolutePosition.X) / math.max(svBox.AbsoluteSize.X, 1), 0, 1)
-        local ry = math.clamp((pos.Y - svBox.AbsolutePosition.Y) / math.max(svBox.AbsoluteSize.Y, 1), 0, 1)
-        cpS = rx
-        cpV = 1 - ry
+        cpS = math.clamp((pos.X - svBox.AbsolutePosition.X) / math.max(svBox.AbsoluteSize.X, 1), 0, 1)
+        cpV = 1 - math.clamp((pos.Y - svBox.AbsolutePosition.Y) / math.max(svBox.AbsoluteSize.Y, 1), 0, 1)
         applyColorPickerVisual(true)
     end
     local function updateHue(pos)
@@ -774,29 +1151,14 @@ function NexaraUI:CreateWindow(opts)
         applyColorPickerVisual(true)
     end
 
-    track(svBox.InputBegan, function(inp)
-        if isDragStart(inp) then
-            dragSV = true
-            updateSV(inp.Position)
-        end
-    end)
-    track(hueBar.InputBegan, function(inp)
-        if isDragStart(inp) then
-            dragHue = true
-            updateHue(inp.Position)
-        end
-    end)
+    track(svBox.InputBegan, function(inp) if isDragStart(inp) then dragSV = true; updateSV(inp.Position) end end)
+    track(hueBar.InputBegan, function(inp) if isDragStart(inp) then dragHue = true; updateHue(inp.Position) end end)
     track(UserInputService.InputChanged, function(inp)
         if not isDragMove(inp) then return end
         if dragSV then updateSV(inp.Position) end
         if dragHue then updateHue(inp.Position) end
     end)
-    track(UserInputService.InputEnded, function(inp)
-        if isDragStart(inp) then
-            dragSV = false
-            dragHue = false
-        end
-    end)
+    track(UserInputService.InputEnded, function(inp) if isDragStart(inp) then dragSV = false; dragHue = false end end)
 
     local function openColorPicker(anchorBtn, curCol, onChange)
         if colorPop.Visible and cpSwatch == anchorBtn then
@@ -810,10 +1172,8 @@ function NexaraUI:CreateWindow(opts)
         applyColorPickerVisual(false)
         local cam = Workspace.CurrentCamera
         local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
-        local ax = anchorBtn.AbsolutePosition.X - 160
-        local ay = anchorBtn.AbsolutePosition.Y + 24
-        ax = math.clamp(ax, 8, math.max(8, vp.X - 194))
-        ay = math.clamp(ay, 8, math.max(8, vp.Y - 174))
+        local ax = math.clamp(anchorBtn.AbsolutePosition.X - 165, 8, math.max(8, vp.X - 196))
+        local ay = math.clamp(anchorBtn.AbsolutePosition.Y + 24, 8, math.max(8, vp.Y - 176))
         colorPop.Position = UDim2.fromOffset(ax, ay)
         colorPop.Visible = true
     end
@@ -866,6 +1226,20 @@ function NexaraUI:CreateWindow(opts)
         end
     end)
 
+    local function applySearchFilter()
+        local q = tostring(searchBox.Text or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+        for _, item in ipairs(searchableRows) do
+            if item.obj and item.obj.Parent then
+                if q == "" then
+                    item.obj.Visible = true
+                else
+                    item.obj.Visible = item.key:find(q, 1, true) ~= nil
+                end
+            end
+        end
+    end
+    track(searchBox:GetPropertyChangedSignal("Text"), applySearchFilter)
+
     local function registerFlag(flagName, defaultVal, getter, setter)
         if type(flagName) ~= "string" or flagName == "" then return end
         defaults[flagName] = defaultVal
@@ -883,7 +1257,9 @@ function NexaraUI:CreateWindow(opts)
         end
         local ok, encoded = pcall(HttpService.JSONEncode, HttpService, payload)
         if not ok then return false end
-        return safeWriteFile(cfgFolder .. "/" .. name .. ".json", encoded)
+        local wrote = safeWriteFile(cfgFolder .. "/" .. name .. ".json", encoded)
+        if wrote then activeProfileName = name end
+        return wrote
     end
 
     local function loadConfig(name)
@@ -899,6 +1275,7 @@ function NexaraUI:CreateWindow(opts)
                 if val ~= nil then pcall(f.set, val) end
             end
         end
+        activeProfileName = name
         refreshKeybindsHUD()
         return true
     end
@@ -921,75 +1298,127 @@ function NexaraUI:CreateWindow(opts)
         local target = tabs[name]
         if not target or activeTab == target then return end
         colorPop.Visible = false
+        appPop.Visible = false
         for _, t in pairs(tabs) do
             local isSel = (t == target)
             t.page.Visible = isSel
+            t.bar.Visible = isSel
             if isSel then
                 t.page.Position = UDim2.fromOffset(0, 6)
                 tween(t.page, 0.16, { Position = UDim2.fromOffset(0, 0) })
-                tween(t.btn, 0.14, { BackgroundColor3 = accent, BackgroundTransparency = 0.80, TextColor3 = THEME.Text })
-                tween(t.stroke, 0.14, { Color = accent, Transparency = 0.45 })
+                tween(t.btn, 0.14, { BackgroundTransparency = 0 })
+                tween(t.lbl, 0.14, { TextColor3 = T.Text })
+                tween(t.ico, 0.14, { TextColor3 = accent })
             else
-                tween(t.btn, 0.14, { BackgroundColor3 = THEME.Surface, BackgroundTransparency = 0.45, TextColor3 = THEME.SubText })
-                tween(t.stroke, 0.14, { Color = THEME.Border, Transparency = 0.92 })
+                tween(t.btn, 0.14, { BackgroundTransparency = 1 })
+                tween(t.lbl, 0.14, { TextColor3 = T.TextDim })
+                tween(t.ico, 0.14, { TextColor3 = T.TextDim })
             end
         end
         activeTab = target
     end
 
-    function win:AddTab(name)
+    local function addNavDivider()
+        local div = make("Frame", {
+            Size = UDim2.new(1, -8, 0, 9),
+            BackgroundTransparency = 1,
+        }, navList)
+        local line = make("Frame", {
+            AnchorPoint = Vector2.new(0, 0.5),
+            Position = UDim2.new(0, 4, 0.5, 0),
+            Size = UDim2.new(1, -4, 0, 1),
+            BackgroundColor3 = T.Divider,
+            BorderSizePixel = 0,
+        }, div)
+        onTheme(function(th) line.BackgroundColor3 = th.Divider end)
+    end
+
+    function win:AddTab(name, iconText)
         local btn = make("TextButton", {
-            AutomaticSize = Enum.AutomaticSize.X,
-            Size = UDim2.fromOffset(0, 28),
-            BackgroundColor3 = THEME.Surface,
-            BackgroundTransparency = 0.45,
+            Size = UDim2.new(1, 0, 0, 30),
+            BackgroundColor3 = T.Card,
+            BackgroundTransparency = 1,
+            Text = "",
+            AutoButtonColor = false,
+        }, navList)
+        addCorner(btn, 7)
+        onTheme(function(th) btn.BackgroundColor3 = th.Card end)
+
+        local bar = make("Frame", {
+            AnchorPoint = Vector2.new(0, 0.5),
+            Position = UDim2.new(0, 0, 0.5, 0),
+            Size = UDim2.fromOffset(3, 14),
+            BackgroundColor3 = accent,
+            BorderSizePixel = 0,
+            Visible = false,
+        }, btn)
+        addCorner(bar, 2)
+        onAccent(function(c) bar.BackgroundColor3 = c end)
+
+        local ico = make("TextLabel", {
+            Position = UDim2.fromOffset(10, 0),
+            Size = UDim2.fromOffset(16, 30),
+            BackgroundTransparency = 1,
+            Text = iconText or pickTabGlyph(name),
+            Font = Enum.Font.GothamBold,
+            TextSize = 11,
+            TextColor3 = T.TextDim,
+        }, btn)
+
+        local lbl = make("TextLabel", {
+            Position = UDim2.fromOffset(29, 0),
+            Size = UDim2.new(1, -34, 1, 0),
+            BackgroundTransparency = 1,
             Text = name,
             Font = Enum.Font.GothamMedium,
             TextSize = 12,
-            TextColor3 = THEME.SubText,
-            AutoButtonColor = false,
-        }, tabBar)
-        addCorner(btn, 8)
-        local btnStroke = addStroke(btn, THEME.Border, 0.92, 1)
-        make("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) }, btn)
+            TextColor3 = T.TextDim,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+        }, btn)
 
         local page = make("ScrollingFrame", {
             Name = "Page_" .. name,
             Size = UDim2.fromScale(1, 1),
             BackgroundTransparency = 1,
             BorderSizePixel = 0,
-            ScrollBarThickness = 3,
+            ScrollBarThickness = 2,
             ScrollBarImageColor3 = accent,
             ScrollBarImageTransparency = 0.4,
             AutomaticCanvasSize = Enum.AutomaticSize.Y,
             CanvasSize = UDim2.new(0, 0, 0, 0),
             Visible = false,
         }, bodyWrap)
+        onAccent(function(c) page.ScrollBarImageColor3 = c end)
 
         local cols = make("Frame", {
-            Size = UDim2.new(1, -6, 0, 0),
+            Size = UDim2.new(1, -4, 0, 0),
             AutomaticSize = Enum.AutomaticSize.Y,
             BackgroundTransparency = 1,
         }, page)
 
         local leftCol = make("Frame", {
-            Size = UDim2.new(0.5, -5, 0, 0),
+            Size = UDim2.new(0.5, -6, 0, 0),
             AutomaticSize = Enum.AutomaticSize.Y,
             BackgroundTransparency = 1,
         }, cols)
-        make("UIListLayout", { Padding = UDim.new(0, 10) }, leftCol)
+        make("UIListLayout", { Padding = UDim.new(0, 12) }, leftCol)
 
         local rightCol = make("Frame", {
-            Position = UDim2.new(0.5, 5, 0, 0),
-            Size = UDim2.new(0.5, -5, 0, 0),
+            Position = UDim2.new(0.5, 6, 0, 0),
+            Size = UDim2.new(0.5, -6, 0, 0),
             AutomaticSize = Enum.AutomaticSize.Y,
             BackgroundTransparency = 1,
         }, cols)
-        make("UIListLayout", { Padding = UDim.new(0, 10) }, rightCol)
+        make("UIListLayout", { Padding = UDim.new(0, 12) }, rightCol)
 
-        local tabObj = { name = name, btn = btn, stroke = btnStroke, page = page, left = leftCol, right = rightCol, secCount = 0 }
+        local tabObj = { name = name, btn = btn, bar = bar, ico = ico, lbl = lbl, page = page, left = leftCol, right = rightCol, secCount = 0 }
         tabs[name] = tabObj
         table.insert(tabOrder, name)
+
+        onAccent(function(c)
+            if activeTab == tabObj then ico.TextColor3 = c end
+        end)
 
         track(btn.MouseButton1Click, function()
             selectTab(name)
@@ -1011,42 +1440,44 @@ function NexaraUI:CreateWindow(opts)
                 col = (tabObj.secCount % 2 == 1) and leftCol or rightCol
             end
 
-            local card = make("Frame", {
+            local secWrap = make("Frame", {
                 Size = UDim2.new(1, 0, 0, 0),
                 AutomaticSize = Enum.AutomaticSize.Y,
-                BackgroundColor3 = THEME.Card,
-                BackgroundTransparency = 0.12,
-                BorderSizePixel = 0,
+                BackgroundTransparency = 1,
             }, col)
-            addCorner(card, 10)
-            addStroke(card, THEME.Border, 0.91, 1)
-            make("UIPadding", {
-                PaddingTop = UDim.new(0, 9),
-                PaddingBottom = UDim.new(0, 9),
-                PaddingLeft = UDim.new(0, 10),
-                PaddingRight = UDim.new(0, 10),
-            }, card)
-            make("UIListLayout", { Padding = UDim.new(0, 7) }, card)
+            make("UIListLayout", { Padding = UDim.new(0, 6) }, secWrap)
 
-            local headLbl = make("TextLabel", {
-                Size = UDim2.new(1, 0, 0, 15),
+            make("TextLabel", {
+                Size = UDim2.new(1, 0, 0, 13),
                 BackgroundTransparency = 1,
                 Text = string.upper(secName or "SECTION"),
                 Font = Enum.Font.GothamBold,
                 TextSize = 10,
-                TextColor3 = THEME.SubText,
+                TextColor3 = T.SectionTitle,
                 TextXAlignment = Enum.TextXAlignment.Left,
-            }, card)
-            local _ = headLbl
+            }, secWrap)
 
-            make("Frame", {
-                Size = UDim2.new(1, 0, 0, 1),
-                BackgroundColor3 = THEME.Border,
-                BackgroundTransparency = 0.92,
+            local card = make("Frame", {
+                Size = UDim2.new(1, 0, 0, 0),
+                AutomaticSize = Enum.AutomaticSize.Y,
+                BackgroundColor3 = T.Card,
                 BorderSizePixel = 0,
+            }, secWrap)
+            addCorner(card, 10)
+            local cardStroke = addStroke(card, T.Border, 0.25, 1)
+            onTheme(function(th)
+                card.BackgroundColor3 = th.Card
+                cardStroke.Color = th.Border
+            end)
+            make("UIPadding", {
+                PaddingTop = UDim.new(0, 10),
+                PaddingBottom = UDim.new(0, 10),
+                PaddingLeft = UDim.new(0, 12),
+                PaddingRight = UDim.new(0, 12),
             }, card)
+            make("UIListLayout", { Padding = UDim.new(0, 9) }, card)
 
-            local secApi = {}
+            local secApi = { _card = card }
 
             function secApi:AddToggle(o)
                 o = o or {}
@@ -1061,15 +1492,16 @@ function NexaraUI:CreateWindow(opts)
                 local keyMode = o.KeyMode or (hasKey and "Toggle" or "None")
 
                 local row = make("Frame", {
-                    Size = UDim2.new(1, 0, 0, 26),
+                    Size = UDim2.new(1, 0, 0, 22),
                     BackgroundTransparency = 1,
                 }, card)
+                table.insert(searchableRows, { obj = row, key = tostring(o.Name or ""):lower() })
 
                 local rightTools = make("Frame", {
                     AnchorPoint = Vector2.new(1, 0.5),
                     Position = UDim2.new(1, 0, 0.5, 0),
                     AutomaticSize = Enum.AutomaticSize.X,
-                    Size = UDim2.fromOffset(0, 22),
+                    Size = UDim2.fromOffset(0, 20),
                     BackgroundTransparency = 1,
                 }, row)
                 make("UIListLayout", {
@@ -1079,7 +1511,7 @@ function NexaraUI:CreateWindow(opts)
                     Padding = UDim.new(0, 6),
                 }, rightTools)
 
-                local reservedW = 42
+                local reservedW = 28
                 local kbBtn = nil
                 local kbEntry = nil
                 if hasKey then
@@ -1087,51 +1519,46 @@ function NexaraUI:CreateWindow(opts)
                     kbBtn = make("TextButton", {
                         AutomaticSize = Enum.AutomaticSize.X,
                         Size = UDim2.fromOffset(0, 18),
-                        BackgroundColor3 = THEME.Surface,
+                        BackgroundColor3 = T.Control,
                         Text = formatKey(keyVal),
                         Font = Enum.Font.GothamBold,
                         TextSize = 10,
-                        TextColor3 = THEME.SubText,
+                        TextColor3 = T.TextDim,
                         AutoButtonColor = false,
                         LayoutOrder = 1,
                     }, rightTools)
                     addCorner(kbBtn, 5)
-                    addStroke(kbBtn, THEME.Border, 0.90, 1)
+                    addStroke(kbBtn, T.Border, 0, 1)
                     make("UIPadding", { PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6) }, kbBtn)
                 end
 
                 local swatch = nil
                 if hasColor then
-                    reservedW = reservedW + 24
+                    reservedW = reservedW + 22
                     colVal = colVal or accent
                     swatch = make("TextButton", {
-                        Size = UDim2.fromOffset(18, 18),
+                        Size = UDim2.fromOffset(16, 16),
                         BackgroundColor3 = colVal,
                         Text = "",
                         AutoButtonColor = false,
                         LayoutOrder = 2,
                     }, rightTools)
-                    addCorner(swatch, 5)
-                    addStroke(swatch, THEME.Border, 0.72, 1)
+                    addCorner(swatch, 8)
+                    addStroke(swatch, Color3.new(1, 1, 1), 0.72, 1)
                 end
 
-                local trackBtn = make("TextButton", {
-                    Size = UDim2.fromOffset(34, 18),
-                    BackgroundColor3 = val and accent or THEME.TrackOff,
-                    Text = "",
+                local checkBtn = make("TextButton", {
+                    Size = UDim2.fromOffset(18, 18),
+                    BackgroundColor3 = val and accent or T.CheckOff,
+                    Text = val and "\226\156\147" or "",
+                    Font = Enum.Font.GothamBlack,
+                    TextSize = 11,
+                    TextColor3 = Color3.new(1, 1, 1),
                     AutoButtonColor = false,
                     LayoutOrder = 3,
                 }, rightTools)
-                addCorner(trackBtn, 9)
-
-                local knob = make("Frame", {
-                    AnchorPoint = Vector2.new(0, 0.5),
-                    Position = val and UDim2.new(1, -16, 0.5, 0) or UDim2.new(0, 2, 0.5, 0),
-                    Size = UDim2.fromOffset(14, 14),
-                    BackgroundColor3 = Color3.new(1, 1, 1),
-                    BorderSizePixel = 0,
-                }, trackBtn)
-                addCorner(knob, 7)
+                addCorner(checkBtn, 5)
+                local checkStroke = addStroke(checkBtn, val and accent or T.Border, val and 0 or 0.1, 1)
 
                 local lblBtn = make("TextButton", {
                     Size = UDim2.new(1, -reservedW, 1, 0),
@@ -1139,18 +1566,36 @@ function NexaraUI:CreateWindow(opts)
                     Text = o.Name or "Toggle",
                     Font = Enum.Font.GothamMedium,
                     TextSize = 12,
-                    TextColor3 = val and THEME.Text or THEME.SubText,
+                    TextColor3 = val and T.Text or T.TextDim,
                     TextXAlignment = Enum.TextXAlignment.Left,
                     TextTruncate = Enum.TextTruncate.AtEnd,
                     AutoButtonColor = false,
                 }, row)
 
+                local function syncCheckVisual()
+                    tween(checkBtn, 0.13, { BackgroundColor3 = val and accent or T.CheckOff })
+                    checkStroke.Color = val and accent or T.Border
+                    checkBtn.Text = val and "\226\156\147" or ""
+                    tween(lblBtn, 0.13, { TextColor3 = val and T.Text or T.TextDim })
+                end
+
+                onAccent(function()
+                    if val then
+                        checkBtn.BackgroundColor3 = accent
+                        checkStroke.Color = accent
+                    end
+                end)
+                onTheme(function(th)
+                    if not val then
+                        checkBtn.BackgroundColor3 = th.CheckOff
+                        checkStroke.Color = th.Border
+                    end
+                end)
+
                 local function setVal(newVal, silent)
                     val = newVal == true
                     if o.Flag then config[o.Flag] = val end
-                    tween(trackBtn, 0.14, { BackgroundColor3 = val and accent or THEME.TrackOff })
-                    tween(knob, 0.14, { Position = val and UDim2.new(1, -16, 0.5, 0) or UDim2.new(0, 2, 0.5, 0) })
-                    tween(lblBtn, 0.14, { TextColor3 = val and THEME.Text or THEME.SubText })
+                    syncCheckVisual()
                     if not silent and o.Callback then pcall(o.Callback, val) end
                     refreshKeybindsHUD()
                 end
@@ -1168,7 +1613,7 @@ function NexaraUI:CreateWindow(opts)
                     if o.KeyFlag then config[o.KeyFlag] = keyVal end
                     if kbBtn then
                         kbBtn.Text = formatKey(keyVal)
-                        kbBtn.TextColor3 = THEME.SubText
+                        kbBtn.TextColor3 = T.TextDim
                     end
                     if kbEntry then kbEntry.key = keyVal end
                     if not silent and o.KeyCallback then pcall(o.KeyCallback, keyVal) end
@@ -1199,13 +1644,11 @@ function NexaraUI:CreateWindow(opts)
 
                 if swatch then
                     track(swatch.MouseButton1Click, function()
-                        openColorPicker(swatch, colVal, function(c)
-                            setColor(c, false)
-                        end)
+                        openColorPicker(swatch, colVal, function(c) setColor(c, false) end)
                     end)
                 end
 
-                track(trackBtn.MouseButton1Click, function() setVal(not val, false) end)
+                track(checkBtn.MouseButton1Click, function() setVal(not val, false) end)
                 track(lblBtn.MouseButton1Click, function() setVal(not val, false) end)
 
                 registerFlag(o.Flag, o.Default == true, function() return val end, function(v) setVal(v, false) end)
@@ -1235,17 +1678,18 @@ function NexaraUI:CreateWindow(opts)
                 val = math.clamp(val, minV, maxV)
 
                 local box = make("Frame", {
-                    Size = UDim2.new(1, 0, 0, 38),
+                    Size = UDim2.new(1, 0, 0, 36),
                     BackgroundTransparency = 1,
                 }, card)
+                table.insert(searchableRows, { obj = box, key = tostring(o.Name or ""):lower() })
 
                 make("TextLabel", {
-                    Size = UDim2.new(1, -56, 0, 16),
+                    Size = UDim2.new(1, -56, 0, 15),
                     BackgroundTransparency = 1,
                     Text = o.Name or "Slider",
                     Font = Enum.Font.GothamMedium,
-                    TextSize = 12,
-                    TextColor3 = THEME.Text,
+                    TextSize = 11,
+                    TextColor3 = T.TextDim,
                     TextXAlignment = Enum.TextXAlignment.Left,
                     TextTruncate = Enum.TextTruncate.AtEnd,
                 }, box)
@@ -1253,29 +1697,58 @@ function NexaraUI:CreateWindow(opts)
                 local valLbl = make("TextLabel", {
                     AnchorPoint = Vector2.new(1, 0),
                     Position = UDim2.new(1, 0, 0, 0),
-                    Size = UDim2.fromOffset(56, 16),
+                    Size = UDim2.fromOffset(56, 15),
                     BackgroundTransparency = 1,
                     Text = tostring(val) .. suffix,
-                    Font = Enum.Font.GothamBold,
+                    Font = Enum.Font.GothamMedium,
                     TextSize = 11,
-                    TextColor3 = THEME.SubText,
+                    TextColor3 = T.Text,
                     TextXAlignment = Enum.TextXAlignment.Right,
                 }, box)
 
-                local hit = make("Frame", {
-                    Position = UDim2.fromOffset(0, 18),
+                local rowLine = make("Frame", {
+                    Position = UDim2.fromOffset(0, 17),
                     Size = UDim2.new(1, 0, 0, 18),
                     BackgroundTransparency = 1,
                 }, box)
 
+                local minusBtn = make("TextButton", {
+                    Size = UDim2.fromOffset(14, 18),
+                    BackgroundTransparency = 1,
+                    Text = "-",
+                    Font = Enum.Font.GothamBold,
+                    TextSize = 12,
+                    TextColor3 = T.TextDim,
+                    AutoButtonColor = false,
+                }, rowLine)
+
+                local plusBtn = make("TextButton", {
+                    AnchorPoint = Vector2.new(1, 0),
+                    Position = UDim2.new(1, 0, 0, 0),
+                    Size = UDim2.fromOffset(14, 18),
+                    BackgroundTransparency = 1,
+                    Text = "+",
+                    Font = Enum.Font.GothamBold,
+                    TextSize = 12,
+                    TextColor3 = T.TextDim,
+                    AutoButtonColor = false,
+                }, rowLine)
+
+                local hit = make("Frame", {
+                    Position = UDim2.fromOffset(16, 0),
+                    Size = UDim2.new(1, -32, 1, 0),
+                    BackgroundTransparency = 1,
+                }, rowLine)
+
                 local barBg = make("Frame", {
                     AnchorPoint = Vector2.new(0, 0.5),
                     Position = UDim2.new(0, 0, 0.5, 0),
-                    Size = UDim2.new(1, 0, 0, 4),
-                    BackgroundColor3 = THEME.TrackOff,
+                    Size = UDim2.new(1, 0, 0, 3),
+                    BackgroundColor3 = T.Rail,
                     BorderSizePixel = 0,
                 }, hit)
                 addCorner(barBg, 2)
+                onTheme(function(th) barBg.BackgroundColor3 = th.Rail end)
 
                 local pct0 = (maxV > minV) and ((val - minV) / (maxV - minV)) or 0
                 local fill = make("Frame", {
@@ -1284,16 +1757,16 @@ function NexaraUI:CreateWindow(opts)
                     BorderSizePixel = 0,
                 }, barBg)
                 addCorner(fill, 2)
+                onAccent(function(c) fill.BackgroundColor3 = c end)
 
                 local thumb = make("Frame", {
                     AnchorPoint = Vector2.new(0.5, 0.5),
                     Position = UDim2.new(pct0, 0, 0.5, 0),
-                    Size = UDim2.fromOffset(12, 12),
+                    Size = UDim2.fromOffset(10, 10),
                     BackgroundColor3 = Color3.new(1, 1, 1),
                     BorderSizePixel = 0,
                 }, barBg)
-                addCorner(thumb, 6)
-                addStroke(thumb, accent, 0.25, 1.5)
+                addCorner(thumb, 5)
 
                 local function setVal(n, silent)
                     n = math.clamp(n, minV, maxV)
@@ -1314,23 +1787,15 @@ function NexaraUI:CreateWindow(opts)
 
                 local dragging = false
                 local function applyPos(pos)
-                    local w = math.max(barBg.AbsoluteSize.X, 1)
-                    local r = math.clamp((pos.X - barBg.AbsolutePosition.X) / w, 0, 1)
+                    local r = math.clamp((pos.X - barBg.AbsolutePosition.X) / math.max(barBg.AbsoluteSize.X, 1), 0, 1)
                     setVal(minV + (maxV - minV) * r, false)
                 end
 
-                track(hit.InputBegan, function(inp)
-                    if isDragStart(inp) then
-                        dragging = true
-                        applyPos(inp.Position)
-                    end
-                end)
-                track(UserInputService.InputChanged, function(inp)
-                    if dragging and isDragMove(inp) then applyPos(inp.Position) end
-                end)
-                track(UserInputService.InputEnded, function(inp)
-                    if dragging and isDragStart(inp) then dragging = false end
-                end)
+                track(hit.InputBegan, function(inp) if isDragStart(inp) then dragging = true; applyPos(inp.Position) end end)
+                track(UserInputService.InputChanged, function(inp) if dragging and isDragMove(inp) then applyPos(inp.Position) end end)
+                track(UserInputService.InputEnded, function(inp) if dragging and isDragStart(inp) then dragging = false end end)
+                track(minusBtn.MouseButton1Click, function() setVal(val - step, false) end)
+                track(plusBtn.MouseButton1Click, function() setVal(val + step, false) end)
 
                 registerFlag(o.Flag, o.Default ~= nil and o.Default or minV, function() return val end, function(v) setVal(v, false) end)
 
@@ -1353,62 +1818,66 @@ function NexaraUI:CreateWindow(opts)
                     BackgroundTransparency = 1,
                 }, card)
                 make("UIListLayout", { Padding = UDim.new(0, 4) }, wrap)
-
-                local topRow = make("TextButton", {
-                    Size = UDim2.new(1, 0, 0, 28),
-                    BackgroundColor3 = THEME.Surface,
-                    BackgroundTransparency = 0.25,
-                    Text = "",
-                    AutoButtonColor = false,
-                }, wrap)
-                addCorner(topRow, 7)
-                addStroke(topRow, THEME.Border, 0.91, 1)
+                table.insert(searchableRows, { obj = wrap, key = tostring(o.Name or ""):lower() })
 
                 make("TextLabel", {
-                    Position = UDim2.fromOffset(9, 0),
-                    Size = UDim2.new(0.5, -9, 1, 0),
+                    Size = UDim2.new(1, 0, 0, 13),
                     BackgroundTransparency = 1,
                     Text = o.Name or "Select",
                     Font = Enum.Font.GothamMedium,
                     TextSize = 11,
-                    TextColor3 = THEME.SubText,
+                    TextColor3 = T.TextDim,
                     TextXAlignment = Enum.TextXAlignment.Left,
-                    TextTruncate = Enum.TextTruncate.AtEnd,
-                }, topRow)
+                }, wrap)
+
+                local topRow = make("TextButton", {
+                    Size = UDim2.new(1, 0, 0, 28),
+                    BackgroundColor3 = T.Control,
+                    Text = "",
+                    AutoButtonColor = false,
+                }, wrap)
+                addCorner(topRow, 7)
+                local topStroke = addStroke(topRow, T.Border, 0, 1)
+                onTheme(function(th)
+                    topRow.BackgroundColor3 = th.Control
+                    topStroke.Color = th.Border
+                end)
 
                 local curLbl = make("TextLabel", {
-                    AnchorPoint = Vector2.new(1, 0),
-                    Position = UDim2.new(1, -22, 0, 0),
-                    Size = UDim2.new(0.5, -18, 1, 0),
+                    Position = UDim2.fromOffset(10, 0),
+                    Size = UDim2.new(1, -28, 1, 0),
                     BackgroundTransparency = 1,
                     Text = (val ~= nil and tostring(val) ~= "") and tostring(val) or "None",
-                    Font = Enum.Font.GothamBold,
+                    Font = Enum.Font.GothamMedium,
                     TextSize = 11,
-                    TextColor3 = THEME.Text,
-                    TextXAlignment = Enum.TextXAlignment.Right,
+                    TextColor3 = T.Text,
+                    TextXAlignment = Enum.TextXAlignment.Left,
                     TextTruncate = Enum.TextTruncate.AtEnd,
                 }, topRow)
 
                 local chev = make("TextLabel", {
                     AnchorPoint = Vector2.new(1, 0.5),
-                    Position = UDim2.new(1, -7, 0.5, 0),
+                    Position = UDim2.new(1, -8, 0.5, 0),
                     Size = UDim2.fromOffset(12, 12),
                     BackgroundTransparency = 1,
                     Text = "v",
                     Font = Enum.Font.GothamBold,
                     TextSize = 10,
-                    TextColor3 = THEME.SubText,
+                    TextColor3 = T.TextDim,
                 }, topRow)
 
                 local listBox = make("Frame", {
                     Size = UDim2.new(1, 0, 0, 0),
                     AutomaticSize = Enum.AutomaticSize.Y,
-                    BackgroundColor3 = THEME.Surface,
-                    BackgroundTransparency = 0.10,
+                    BackgroundColor3 = T.Control,
                     Visible = false,
                 }, wrap)
                 addCorner(listBox, 7)
-                addStroke(listBox, THEME.Border, 0.90, 1)
+                local listStroke = addStroke(listBox, T.Border, 0, 1)
+                onTheme(function(th)
+                    listBox.BackgroundColor3 = th.Control
+                    listStroke.Color = th.Border
+                end)
                 make("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4), PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 4) }, listBox)
                 make("UIListLayout", { Padding = UDim.new(0, 2) }, listBox)
 
@@ -1419,18 +1888,37 @@ function NexaraUI:CreateWindow(opts)
                         if c:IsA("GuiObject") then c:Destroy() end
                     end
                     for _, item in ipairs(options) do
+                        local isCur = (item == val)
                         local optBtn = make("TextButton", {
                             Size = UDim2.new(1, 0, 0, 24),
-                            BackgroundColor3 = (item == val) and accent or THEME.Surface,
-                            BackgroundTransparency = (item == val) and 0.78 or 1,
-                            Text = "  " .. tostring(item),
-                            Font = (item == val) and Enum.Font.GothamBold or Enum.Font.GothamMedium,
-                            TextSize = 11,
-                            TextColor3 = (item == val) and THEME.Text or THEME.SubText,
-                            TextXAlignment = Enum.TextXAlignment.Left,
+                            BackgroundColor3 = isCur and T.ControlHover or T.Control,
+                            BackgroundTransparency = isCur and 0 or 1,
+                            Text = "",
                             AutoButtonColor = false,
                         }, listBox)
                         addCorner(optBtn, 5)
+                        make("TextLabel", {
+                            Position = UDim2.fromOffset(8, 0),
+                            Size = UDim2.new(1, -24, 1, 0),
+                            BackgroundTransparency = 1,
+                            Text = tostring(item),
+                            Font = isCur and Enum.Font.GothamBold or Enum.Font.GothamMedium,
+                            TextSize = 11,
+                            TextColor3 = isCur and T.Text or T.TextDim,
+                            TextXAlignment = Enum.TextXAlignment.Left,
+                        }, optBtn)
+                        if isCur then
+                            make("TextLabel", {
+                                AnchorPoint = Vector2.new(1, 0),
+                                Position = UDim2.new(1, -6, 0, 0),
+                                Size = UDim2.fromOffset(14, 24),
+                                BackgroundTransparency = 1,
+                                Text = "\226\156\147",
+                                Font = Enum.Font.GothamBold,
+                                TextSize = 10,
+                                TextColor3 = accent,
+                            }, optBtn)
+                        end
                         track(optBtn.MouseButton1Click, function()
                             setVal(item, false)
                             open = false
@@ -1469,24 +1957,39 @@ function NexaraUI:CreateWindow(opts)
 
             function secApi:AddButton(o)
                 o = o or {}
-                local btnCol = o.Danger and THEME.Danger or THEME.Surface
+                local isPrimary = o.Primary == true
+                local isDanger = o.Danger == true
+                local baseBg = isPrimary and accent or (isDanger and T.Danger or T.Control)
                 local b = make("TextButton", {
                     Size = UDim2.new(1, 0, 0, 28),
-                    BackgroundColor3 = btnCol,
-                    BackgroundTransparency = o.Danger and 0.78 or 0.22,
+                    BackgroundColor3 = baseBg,
+                    BackgroundTransparency = isDanger and 0.80 or 0,
                     Text = o.Name or "Button",
                     Font = Enum.Font.GothamBold,
                     TextSize = 11,
-                    TextColor3 = o.Danger and THEME.Danger or THEME.Text,
+                    TextColor3 = isPrimary and Color3.new(1, 1, 1) or (isDanger and T.Danger or T.Text),
                     AutoButtonColor = false,
                 }, card)
                 addCorner(b, 7)
-                addStroke(b, o.Danger and THEME.Danger or THEME.Border, o.Danger and 0.55 or 0.90, 1)
+                local bStroke = addStroke(b, isDanger and T.Danger or (isPrimary and accent or T.Border), isDanger and 0.45 or 0, 1)
+                if isPrimary then
+                    onAccent(function(c) b.BackgroundColor3 = c; bStroke.Color = c end)
+                elseif not isDanger then
+                    onTheme(function(th) b.BackgroundColor3 = th.Control; bStroke.Color = th.Border end)
+                end
                 track(b.MouseEnter, function()
-                    tween(b, 0.12, { BackgroundTransparency = o.Danger and 0.62 or 0.05 })
+                    if isDanger then
+                        tween(b, 0.12, { BackgroundTransparency = 0.65 })
+                    elseif not isPrimary then
+                        tween(b, 0.12, { BackgroundColor3 = T.ControlHover })
+                    end
                 end)
                 track(b.MouseLeave, function()
-                    tween(b, 0.12, { BackgroundTransparency = o.Danger and 0.78 or 0.22 })
+                    if isDanger then
+                        tween(b, 0.12, { BackgroundTransparency = 0.80 })
+                    elseif not isPrimary then
+                        tween(b, 0.12, { BackgroundColor3 = T.Control })
+                    end
                 end)
                 track(b.MouseButton1Click, function()
                     if o.Callback then pcall(o.Callback) end
@@ -1498,20 +2001,20 @@ function NexaraUI:CreateWindow(opts)
                 o = o or {}
                 local box = make("TextBox", {
                     Size = UDim2.new(1, 0, 0, 28),
-                    BackgroundColor3 = THEME.Surface,
-                    BackgroundTransparency = 0.20,
+                    BackgroundColor3 = T.Control,
                     Text = o.Default or "",
                     PlaceholderText = o.Placeholder or "Type here...",
-                    PlaceholderColor3 = THEME.Muted,
+                    PlaceholderColor3 = T.TextDim,
                     Font = Enum.Font.GothamMedium,
                     TextSize = 11,
-                    TextColor3 = THEME.Text,
+                    TextColor3 = T.Text,
                     TextXAlignment = Enum.TextXAlignment.Left,
                     ClearTextOnFocus = false,
                 }, card)
                 addCorner(box, 7)
-                addStroke(box, THEME.Border, 0.90, 1)
-                make("UIPadding", { PaddingLeft = UDim.new(0, 9), PaddingRight = UDim.new(0, 9) }, box)
+                local boxStroke = addStroke(box, T.Border, 0, 1)
+                onTheme(function(th) box.BackgroundColor3 = th.Control; boxStroke.Color = th.Border end)
+                make("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10) }, box)
                 track(box.FocusLost, function()
                     if o.Callback then pcall(o.Callback, box.Text) end
                 end)
@@ -1529,7 +2032,7 @@ function NexaraUI:CreateWindow(opts)
                     Text = cur,
                     Font = Enum.Font.GothamMedium,
                     TextSize = 11,
-                    TextColor3 = THEME.SubText,
+                    TextColor3 = T.TextDim,
                     TextXAlignment = Enum.TextXAlignment.Left,
                     TextTruncate = Enum.TextTruncate.AtEnd,
                 }, card)
@@ -1548,45 +2051,49 @@ function NexaraUI:CreateWindow(opts)
                 local keyVal = o.Default
                 if o.Flag and config[o.Flag] ~= nil then keyVal = config[o.Flag] end
                 local row = make("Frame", {
-                    Size = UDim2.new(1, 0, 0, 26),
+                    Size = UDim2.new(1, 0, 0, 24),
                     BackgroundTransparency = 1,
                 }, card)
+                table.insert(searchableRows, { obj = row, key = tostring(o.Name or ""):lower() })
+
                 make("TextLabel", {
                     Size = UDim2.new(1, -66, 1, 0),
                     BackgroundTransparency = 1,
                     Text = o.Name or "Keybind",
                     Font = Enum.Font.GothamMedium,
                     TextSize = 12,
-                    TextColor3 = THEME.Text,
+                    TextColor3 = T.Text,
                     TextXAlignment = Enum.TextXAlignment.Left,
                     TextTruncate = Enum.TextTruncate.AtEnd,
                 }, row)
+
                 local btn = make("TextButton", {
                     AnchorPoint = Vector2.new(1, 0.5),
                     Position = UDim2.new(1, 0, 0.5, 0),
                     AutomaticSize = Enum.AutomaticSize.X,
-                    Size = UDim2.fromOffset(0, 20),
-                    BackgroundColor3 = THEME.Surface,
+                    Size = UDim2.fromOffset(0, 22),
+                    BackgroundColor3 = T.Control,
                     Text = formatKey(keyVal),
                     Font = Enum.Font.GothamBold,
                     TextSize = 10,
-                    TextColor3 = THEME.SubText,
+                    TextColor3 = T.Text,
                     AutoButtonColor = false,
                 }, row)
-                addCorner(btn, 5)
-                addStroke(btn, THEME.Border, 0.90, 1)
-                make("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, btn)
+                addCorner(btn, 6)
+                local kStroke = addStroke(btn, T.Border, 0, 1)
+                onTheme(function(th) btn.BackgroundColor3 = th.Control; kStroke.Color = th.Border end)
+                make("UIPadding", { PaddingLeft = UDim.new(0, 9), PaddingRight = UDim.new(0, 9) }, btn)
 
                 local function setKey(newKey, silent)
                     if o.AllowClear == false and not newKey then
                         btn.Text = formatKey(keyVal)
-                        btn.TextColor3 = THEME.SubText
+                        btn.TextColor3 = T.Text
                         return
                     end
                     keyVal = newKey
                     if o.Flag then config[o.Flag] = keyVal end
                     btn.Text = formatKey(keyVal)
-                    btn.TextColor3 = THEME.SubText
+                    btn.TextColor3 = T.Text
                     if not silent and o.Callback then pcall(o.Callback, keyVal) end
                 end
 
@@ -1617,10 +2124,174 @@ function NexaraUI:CreateWindow(opts)
     end
 
     function win:AddSettingsTab()
-        local sTab = self:AddTab("Settings")
+        addNavDivider()
 
-        local menuSec = sTab:AddSection("Interface", "Left")
-        menuSec:AddToggle({
+        local cTab = self:AddTab("Configs", "[]")
+        local savedSec = cTab:AddSection("Saved Configs", "Left")
+        local createSec = cTab:AddSection("Create / Manage", "Right")
+        local infoSec = cTab:AddSection("Info", "Right")
+
+        local savedListHost = make("Frame", {
+            Size = UDim2.new(1, 0, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1,
+        }, savedSec._card)
+        make("UIListLayout", { Padding = UDim.new(0, 6) }, savedListHost)
+
+        local nameInput = createSec:AddInput({
+            Placeholder = "Config name...",
+            Default = "default",
+        })
+        local statusLbl = infoSec:AddLabel("Active: None")
+        local autoLbl = infoSec:AddLabel("Auto-load: None")
+        infoSec:AddLabel("Folder: " .. cfgFolder)
+
+        local function updateInfoLabels()
+            statusLbl.Set("Active: " .. activeProfileName)
+            autoLbl.Set("Auto-load: " .. autoloadProfileName)
+        end
+
+        local rebuildSavedList
+        rebuildSavedList = function()
+            for _, ch in ipairs(savedListHost:GetChildren()) do
+                if ch:IsA("GuiObject") then ch:Destroy() end
+            end
+            local list = safeListProfiles(cfgFolder)
+            if #list == 0 then
+                make("TextLabel", {
+                    Size = UDim2.new(1, 0, 0, 22),
+                    BackgroundTransparency = 1,
+                    Text = "No saved configs yet",
+                    Font = Enum.Font.Gotham,
+                    TextSize = 11,
+                    TextColor3 = T.TextDim,
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                }, savedListHost)
+                return
+            end
+            for _, pname in ipairs(list) do
+                local itemRow = make("Frame", {
+                    Size = UDim2.new(1, 0, 0, 32),
+                    BackgroundColor3 = T.Control,
+                    BorderSizePixel = 0,
+                }, savedListHost)
+                addCorner(itemRow, 7)
+                local irStroke = addStroke(itemRow, (pname == activeProfileName) and accent or T.Border, 0, 1)
+                local _ = irStroke
+
+                make("TextLabel", {
+                    Position = UDim2.fromOffset(10, 0),
+                    Size = UDim2.new(1, -116, 1, 0),
+                    BackgroundTransparency = 1,
+                    Text = pname,
+                    Font = (pname == activeProfileName) and Enum.Font.GothamBold or Enum.Font.GothamMedium,
+                    TextSize = 11,
+                    TextColor3 = T.Text,
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                    TextTruncate = Enum.TextTruncate.AtEnd,
+                }, itemRow)
+
+                local actWrap = make("Frame", {
+                    AnchorPoint = Vector2.new(1, 0.5),
+                    Position = UDim2.new(1, -6, 0.5, 0),
+                    Size = UDim2.fromOffset(104, 22),
+                    BackgroundTransparency = 1,
+                }, itemRow)
+                make("UIListLayout", {
+                    FillDirection = Enum.FillDirection.Horizontal,
+                    HorizontalAlignment = Enum.HorizontalAlignment.Right,
+                    VerticalAlignment = Enum.VerticalAlignment.Center,
+                    Padding = UDim.new(0, 4),
+                }, actWrap)
+
+                local loadB = make("TextButton", {
+                    Size = UDim2.fromOffset(40, 20),
+                    BackgroundColor3 = (pname == activeProfileName) and accent or T.Card,
+                    Text = "Load",
+                    Font = Enum.Font.GothamBold,
+                    TextSize = 10,
+                    TextColor3 = T.Text,
+                    AutoButtonColor = false,
+                    LayoutOrder = 1,
+                }, actWrap)
+                addCorner(loadB, 5)
+
+                local pinB = make("TextButton", {
+                    Size = UDim2.fromOffset(32, 20),
+                    BackgroundColor3 = (pname == autoloadProfileName) and accent or T.Card,
+                    Text = "Auto",
+                    Font = Enum.Font.GothamBold,
+                    TextSize = 9,
+                    TextColor3 = T.Text,
+                    AutoButtonColor = false,
+                    LayoutOrder = 2,
+                }, actWrap)
+                addCorner(pinB, 5)
+
+                local delB = make("TextButton", {
+                    Size = UDim2.fromOffset(22, 20),
+                    BackgroundColor3 = T.Card,
+                    Text = "x",
+                    Font = Enum.Font.GothamBold,
+                    TextSize = 11,
+                    TextColor3 = T.Danger,
+                    AutoButtonColor = false,
+                    LayoutOrder = 3,
+                }, actWrap)
+                addCorner(delB, 5)
+
+                track(loadB.MouseButton1Click, function()
+                    if loadConfig(pname) then
+                        nameInput:Set(pname)
+                        updateInfoLabels()
+                        rebuildSavedList()
+                    end
+                end)
+                track(pinB.MouseButton1Click, function()
+                    safeMakeFolder(cfgFolder)
+                    safeWriteFile(cfgFolder .. "/_autoload.txt", pname)
+                    autoloadProfileName = pname
+                    updateInfoLabels()
+                    rebuildSavedList()
+                end)
+                track(delB.MouseButton1Click, function()
+                    if deleteConfig(pname) then
+                        if activeProfileName == pname then activeProfileName = "None" end
+                        if autoloadProfileName == pname then
+                            safeDelFile(cfgFolder .. "/_autoload.txt")
+                            autoloadProfileName = "None"
+                        end
+                        updateInfoLabels()
+                        rebuildSavedList()
+                    end
+                end)
+            end
+        end
+
+        createSec:AddButton({
+            Name = "Save / Create",
+            Primary = true,
+            Callback = function()
+                local target = nameInput:Get()
+                if saveConfig(target) then
+                    updateInfoLabels()
+                    rebuildSavedList()
+                end
+            end,
+        })
+        createSec:AddButton({
+            Name = "Reset Defaults",
+            Callback = function()
+                resetDefaults()
+                activeProfileName = "Defaults"
+                updateInfoLabels()
+                rebuildSavedList()
+            end,
+        })
+
+        local sTab = self:AddTab("Settings", "+")
+        local uiSec = sTab:AddSection("Interface", "Left")
+        uiSec:AddToggle({
             Name = "Watermark",
             Flag = "ShowWatermark",
             Default = config.ShowWatermark == true,
@@ -1629,7 +2300,7 @@ function NexaraUI:CreateWindow(opts)
                 watermark.Visible = v
             end,
         })
-        menuSec:AddToggle({
+        uiSec:AddToggle({
             Name = "Keybinds HUD",
             Flag = "ShowKeybindsList",
             Default = config.ShowKeybindsList == true,
@@ -1638,7 +2309,7 @@ function NexaraUI:CreateWindow(opts)
                 refreshKeybindsHUD()
             end,
         })
-        menuSec:AddToggle({
+        uiSec:AddToggle({
             Name = "Floating Toggle Pill",
             Flag = "ShowMobileButton",
             Default = config.ShowMobileButton == true,
@@ -1648,8 +2319,9 @@ function NexaraUI:CreateWindow(opts)
             end,
         })
 
-        menuSec:AddKeybind({
-            Name = "Menu Toggle Key",
+        local keysSec = sTab:AddSection("Controls", "Right")
+        keysSec:AddKeybind({
+            Name = "Menu Key",
             Flag = "MenuToggleKey",
             Default = toggleKey,
             AllowClear = false,
@@ -1660,91 +2332,11 @@ function NexaraUI:CreateWindow(opts)
                 end
             end,
         })
-
-        menuSec:AddButton({
+        keysSec:AddButton({
             Name = "Unload UI",
             Danger = true,
             Callback = function()
                 win:Destroy()
-            end,
-        })
-
-        local cfgSec = sTab:AddSection("Configs", "Right")
-        local profName = "default"
-        local nameInput = cfgSec:AddInput({
-            Placeholder = "Config name...",
-            Default = "default",
-            Callback = function(t) profName = t end,
-        })
-        local selectedProf = ""
-        local profDrop = cfgSec:AddDropdown({
-            Name = "Profile",
-            Options = safeListProfiles(cfgFolder),
-            Default = "",
-            Callback = function(v)
-                selectedProf = v
-                if v ~= "" then nameInput:Set(v); profName = v end
-            end,
-        })
-        local statusLbl = cfgSec:AddLabel("Ready")
-
-        local function refreshProfiles(pick)
-            local list = safeListProfiles(cfgFolder)
-            if pick and pick ~= "" then selectedProf = pick end
-            profDrop:Refresh(list, selectedProf)
-        end
-
-        cfgSec:AddButton({
-            Name = "Save Config",
-            Callback = function()
-                local target = nameInput:Get()
-                if saveConfig(target) then
-                    refreshProfiles(target)
-                    statusLbl.Set("Saved: " .. target)
-                else
-                    statusLbl.Set("Save failed")
-                end
-            end,
-        })
-        cfgSec:AddButton({
-            Name = "Load Config",
-            Callback = function()
-                local target = selectedProf ~= "" and selectedProf or nameInput:Get()
-                if loadConfig(target) then
-                    statusLbl.Set("Loaded: " .. target)
-                else
-                    statusLbl.Set("Not found")
-                end
-            end,
-        })
-        cfgSec:AddButton({
-            Name = "Set Auto-Load",
-            Callback = function()
-                local target = selectedProf ~= "" and selectedProf or nameInput:Get()
-                if target ~= "" then
-                    safeMakeFolder(cfgFolder)
-                    safeWriteFile(cfgFolder .. "/_autoload.txt", target)
-                    statusLbl.Set("Auto-load: " .. target)
-                end
-            end,
-        })
-        cfgSec:AddButton({
-            Name = "Delete Config",
-            Danger = true,
-            Callback = function()
-                local target = selectedProf ~= "" and selectedProf or nameInput:Get()
-                if deleteConfig(target) then
-                    selectedProf = ""
-                    refreshProfiles("")
-                    statusLbl.Set("Deleted: " .. target)
-                end
-            end,
-        })
-        cfgSec:AddButton({
-            Name = "Reset Defaults",
-            Callback = function()
-                resetDefaults()
-                statusLbl.Set("Reset to defaults")
             end,
         })
 
@@ -1753,15 +2345,17 @@ function NexaraUI:CreateWindow(opts)
             local autoName = safeReadFile(autoFile)
             if type(autoName) == "string" then
                 autoName = autoName:gsub("^%s+", ""):gsub("%s+$", "")
-                if autoName ~= "" and loadConfig(autoName) then
-                    selectedProf = autoName
-                    nameInput:Set(autoName)
-                    refreshProfiles(autoName)
-                    statusLbl.Set("Auto-loaded: " .. autoName)
+                if autoName ~= "" then
+                    autoloadProfileName = autoName
+                    if loadConfig(autoName) then
+                        nameInput:Set(autoName)
+                    end
                 end
             end
         end
 
+        updateInfoLabels()
+        rebuildSavedList()
         refreshKeybindsHUD()
         return sTab
     end
@@ -1786,10 +2380,6 @@ function NexaraUI:CreateWindow(opts)
             pcall(fn)
         end
     end
-
-    track(closeBtn.MouseButton1Click, function()
-        win:Destroy()
-    end)
 
     _G.Nexara_UI_Cleanup = function()
         if not destroyed then
