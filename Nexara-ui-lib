@@ -56,15 +56,15 @@ local ACCENT_PRESETS = {
 }
 
 local TAB_GLYPHS = {
-    combat = "o",
-    aimbot = "o",
-    visuals = "*",
-    players = "@",
-    world = "#",
-    vehicle = ">",
-    misc = "=",
-    configs = "[]",
-    settings = "+",
+    combat = "\226\151\142",
+    aimbot = "\226\151\142",
+    visuals = "\226\151\136",
+    players = "\226\151\136",
+    world = "\226\151\139",
+    vehicle = "\226\151\134",
+    misc = "\226\137\161",
+    configs = "\226\150\163",
+    settings = "\226\154\153",
 }
 
 local function make(cls, props, parent)
@@ -90,6 +90,16 @@ local function addStroke(parent, col, transp, thick)
         Transparency = transp ~= nil and transp or 0,
         Thickness = thick or 1,
         ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+    }, parent)
+end
+
+local function addList(parent, pad, dir, hAlign, vAlign)
+    return make("UIListLayout", {
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        FillDirection = dir or Enum.FillDirection.Vertical,
+        HorizontalAlignment = hAlign or Enum.HorizontalAlignment.Left,
+        VerticalAlignment = vAlign or Enum.VerticalAlignment.Top,
+        Padding = UDim.new(0, pad or 0),
     }, parent)
 end
 
@@ -454,11 +464,7 @@ function NexaraUI:CreateWindow(opts)
         Size = UDim2.new(1, -24, 0, 28),
         BackgroundTransparency = 1,
     }, sidebar)
-    make("UIListLayout", {
-        FillDirection = Enum.FillDirection.Horizontal,
-        VerticalAlignment = Enum.VerticalAlignment.Center,
-        Padding = UDim.new(0, 0),
-    }, brandFrame)
+    addList(brandFrame, 0, Enum.FillDirection.Horizontal, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
 
     make("TextLabel", {
         AutomaticSize = Enum.AutomaticSize.X,
@@ -469,6 +475,7 @@ function NexaraUI:CreateWindow(opts)
         TextSize = 17,
         TextColor3 = T.Text,
         TextXAlignment = Enum.TextXAlignment.Left,
+        LayoutOrder = 1,
     }, brandFrame)
 
     local brandSuffix = make("TextLabel", {
@@ -480,6 +487,7 @@ function NexaraUI:CreateWindow(opts)
         TextSize = 17,
         TextColor3 = accent,
         TextXAlignment = Enum.TextXAlignment.Left,
+        LayoutOrder = 2,
     }, brandFrame)
     onAccent(function(c) brandSuffix.TextColor3 = c end)
 
@@ -493,10 +501,8 @@ function NexaraUI:CreateWindow(opts)
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
         CanvasSize = UDim2.new(0, 0, 0, 0),
     }, sidebar)
-    make("UIListLayout", {
-        FillDirection = Enum.FillDirection.Vertical,
-        Padding = UDim.new(0, 4),
-    }, navList)
+    addList(navList, 4, Enum.FillDirection.Vertical)
+    local navOrder = 0
 
     local contentPane = make("Frame", {
         Name = "ContentPane",
@@ -516,9 +522,9 @@ function NexaraUI:CreateWindow(opts)
         Size = UDim2.fromOffset(26, 26),
         BackgroundColor3 = T.Card,
         BackgroundTransparency = 0.25,
-        Text = "*",
+        Text = "\226\154\153",
         Font = Enum.Font.GothamBold,
-        TextSize = 16,
+        TextSize = 14,
         TextColor3 = T.TextDim,
         AutoButtonColor = false,
     }, topBar)
@@ -535,12 +541,7 @@ function NexaraUI:CreateWindow(opts)
         Size = UDim2.fromOffset(92, 28),
         BackgroundTransparency = 1,
     }, topBar)
-    make("UIListLayout", {
-        FillDirection = Enum.FillDirection.Horizontal,
-        HorizontalAlignment = Enum.HorizontalAlignment.Right,
-        VerticalAlignment = Enum.VerticalAlignment.Center,
-        Padding = UDim.new(0, 8),
-    }, topRight)
+    addList(topRight, 8, Enum.FillDirection.Horizontal, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center)
 
     local minBtn = make("TextButton", {
         Size = UDim2.fromOffset(24, 24),
@@ -696,11 +697,7 @@ function NexaraUI:CreateWindow(opts)
         BackgroundTransparency = 1,
         ZIndex = 46,
     }, appPop)
-    make("UIListLayout", {
-        FillDirection = Enum.FillDirection.Horizontal,
-        VerticalAlignment = Enum.VerticalAlignment.Center,
-        Padding = UDim.new(0, 7),
-    }, swatchRow)
+    addList(swatchRow, 7, Enum.FillDirection.Horizontal, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
 
     local accentDots = {}
     for _, col in ipairs(ACCENT_PRESETS) do
@@ -827,7 +824,7 @@ function NexaraUI:CreateWindow(opts)
 
     local watermark = make("Frame", {
         Name = "Watermark",
-        Position = UDim2.fromOffset(14, 14),
+        Position = UDim2.fromOffset(14, 58),
         AutomaticSize = Enum.AutomaticSize.X,
         Size = UDim2.fromOffset(0, 26),
         BackgroundColor3 = T.Sidebar,
@@ -843,16 +840,13 @@ function NexaraUI:CreateWindow(opts)
         wmStroke.Color = th.Border
     end)
     make("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10) }, watermark)
-    make("UIListLayout", {
-        FillDirection = Enum.FillDirection.Horizontal,
-        VerticalAlignment = Enum.VerticalAlignment.Center,
-        Padding = UDim.new(0, 6),
-    }, watermark)
+    addList(watermark, 6, Enum.FillDirection.Horizontal, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
 
     local wmBar = make("Frame", {
         Size = UDim2.fromOffset(3, 12),
         BackgroundColor3 = accent,
         BorderSizePixel = 0,
+        LayoutOrder = 1,
     }, watermark)
     addCorner(wmBar, 2)
     onAccent(function(c) wmBar.BackgroundColor3 = c end)
@@ -865,6 +859,7 @@ function NexaraUI:CreateWindow(opts)
         Font = Enum.Font.GothamBlack,
         TextSize = 11,
         TextColor3 = T.Text,
+        LayoutOrder = 2,
     }, watermark)
 
     local wmBadge = make("TextLabel", {
@@ -875,6 +870,7 @@ function NexaraUI:CreateWindow(opts)
         Font = Enum.Font.GothamBlack,
         TextSize = 11,
         TextColor3 = accent,
+        LayoutOrder = 3,
     }, watermark)
     onAccent(function(c) wmBadge.TextColor3 = c end)
 
@@ -886,6 +882,7 @@ function NexaraUI:CreateWindow(opts)
         Font = Enum.Font.GothamMedium,
         TextSize = 11,
         TextColor3 = T.TextDim,
+        LayoutOrder = 4,
     }, watermark)
     makeDraggable(watermark, watermark, conns)
 
@@ -907,7 +904,7 @@ function NexaraUI:CreateWindow(opts)
         kbStroke.Color = th.Border
     end)
     make("UIPadding", { PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8), PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10) }, kbHud)
-    make("UIListLayout", { FillDirection = Enum.FillDirection.Vertical, Padding = UDim.new(0, 5) }, kbHud)
+    addList(kbHud, 5, Enum.FillDirection.Vertical)
 
     local kbHead = make("TextLabel", {
         Size = UDim2.new(1, 0, 0, 14),
@@ -917,6 +914,7 @@ function NexaraUI:CreateWindow(opts)
         TextSize = 10,
         TextColor3 = accent,
         TextXAlignment = Enum.TextXAlignment.Left,
+        LayoutOrder = 1,
     }, kbHud)
     onAccent(function(c) kbHead.TextColor3 = c end)
     makeDraggable(kbHead, kbHud, conns)
@@ -925,8 +923,9 @@ function NexaraUI:CreateWindow(opts)
         Size = UDim2.new(1, 0, 0, 0),
         AutomaticSize = Enum.AutomaticSize.Y,
         BackgroundTransparency = 1,
+        LayoutOrder = 2,
     }, kbHud)
-    make("UIListLayout", { FillDirection = Enum.FillDirection.Vertical, Padding = UDim.new(0, 3) }, kbRows)
+    addList(kbRows, 3, Enum.FillDirection.Vertical)
 
     local function refreshKeybindsHUD()
         kbHud.Visible = (config.ShowKeybindsList == true)
@@ -1319,9 +1318,11 @@ function NexaraUI:CreateWindow(opts)
     end
 
     local function addNavDivider()
+        navOrder = navOrder + 1
         local div = make("Frame", {
             Size = UDim2.new(1, -8, 0, 9),
             BackgroundTransparency = 1,
+            LayoutOrder = navOrder,
         }, navList)
         local line = make("Frame", {
             AnchorPoint = Vector2.new(0, 0.5),
@@ -1334,12 +1335,14 @@ function NexaraUI:CreateWindow(opts)
     end
 
     function win:AddTab(name, iconText)
+        navOrder = navOrder + 1
         local btn = make("TextButton", {
             Size = UDim2.new(1, 0, 0, 30),
             BackgroundColor3 = T.Card,
             BackgroundTransparency = 1,
             Text = "",
             AutoButtonColor = false,
+            LayoutOrder = navOrder,
         }, navList)
         addCorner(btn, 7)
         onTheme(function(th) btn.BackgroundColor3 = th.Card end)
@@ -1402,7 +1405,7 @@ function NexaraUI:CreateWindow(opts)
             AutomaticSize = Enum.AutomaticSize.Y,
             BackgroundTransparency = 1,
         }, cols)
-        make("UIListLayout", { Padding = UDim.new(0, 12) }, leftCol)
+        addList(leftCol, 12, Enum.FillDirection.Vertical)
 
         local rightCol = make("Frame", {
             Position = UDim2.new(0.5, 6, 0, 0),
@@ -1410,7 +1413,7 @@ function NexaraUI:CreateWindow(opts)
             AutomaticSize = Enum.AutomaticSize.Y,
             BackgroundTransparency = 1,
         }, cols)
-        make("UIListLayout", { Padding = UDim.new(0, 12) }, rightCol)
+        addList(rightCol, 12, Enum.FillDirection.Vertical)
 
         local tabObj = { name = name, btn = btn, bar = bar, ico = ico, lbl = lbl, page = page, left = leftCol, right = rightCol, secCount = 0 }
         tabs[name] = tabObj
@@ -1444,8 +1447,9 @@ function NexaraUI:CreateWindow(opts)
                 Size = UDim2.new(1, 0, 0, 0),
                 AutomaticSize = Enum.AutomaticSize.Y,
                 BackgroundTransparency = 1,
+                LayoutOrder = tabObj.secCount,
             }, col)
-            make("UIListLayout", { Padding = UDim.new(0, 6) }, secWrap)
+            addList(secWrap, 6, Enum.FillDirection.Vertical)
 
             make("TextLabel", {
                 Size = UDim2.new(1, 0, 0, 13),
@@ -1455,6 +1459,7 @@ function NexaraUI:CreateWindow(opts)
                 TextSize = 10,
                 TextColor3 = T.SectionTitle,
                 TextXAlignment = Enum.TextXAlignment.Left,
+                LayoutOrder = 1,
             }, secWrap)
 
             local card = make("Frame", {
@@ -1462,6 +1467,7 @@ function NexaraUI:CreateWindow(opts)
                 AutomaticSize = Enum.AutomaticSize.Y,
                 BackgroundColor3 = T.Card,
                 BorderSizePixel = 0,
+                LayoutOrder = 2,
             }, secWrap)
             addCorner(card, 10)
             local cardStroke = addStroke(card, T.Border, 0.25, 1)
@@ -1475,7 +1481,13 @@ function NexaraUI:CreateWindow(opts)
                 PaddingLeft = UDim.new(0, 12),
                 PaddingRight = UDim.new(0, 12),
             }, card)
-            make("UIListLayout", { Padding = UDim.new(0, 9) }, card)
+            addList(card, 9, Enum.FillDirection.Vertical)
+
+            local itemOrder = 0
+            local function nextOrder()
+                itemOrder = itemOrder + 1
+                return itemOrder
+            end
 
             local secApi = { _card = card }
 
@@ -1494,6 +1506,7 @@ function NexaraUI:CreateWindow(opts)
                 local row = make("Frame", {
                     Size = UDim2.new(1, 0, 0, 22),
                     BackgroundTransparency = 1,
+                    LayoutOrder = nextOrder(),
                 }, card)
                 table.insert(searchableRows, { obj = row, key = tostring(o.Name or ""):lower() })
 
@@ -1504,12 +1517,7 @@ function NexaraUI:CreateWindow(opts)
                     Size = UDim2.fromOffset(0, 20),
                     BackgroundTransparency = 1,
                 }, row)
-                make("UIListLayout", {
-                    FillDirection = Enum.FillDirection.Horizontal,
-                    HorizontalAlignment = Enum.HorizontalAlignment.Right,
-                    VerticalAlignment = Enum.VerticalAlignment.Center,
-                    Padding = UDim.new(0, 6),
-                }, rightTools)
+                addList(rightTools, 6, Enum.FillDirection.Horizontal, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center)
 
                 local reservedW = 28
                 local kbBtn = nil
@@ -1680,6 +1688,7 @@ function NexaraUI:CreateWindow(opts)
                 local box = make("Frame", {
                     Size = UDim2.new(1, 0, 0, 36),
                     BackgroundTransparency = 1,
+                    LayoutOrder = nextOrder(),
                 }, card)
                 table.insert(searchableRows, { obj = box, key = tostring(o.Name or ""):lower() })
 
@@ -1816,8 +1825,9 @@ function NexaraUI:CreateWindow(opts)
                     Size = UDim2.new(1, 0, 0, 0),
                     AutomaticSize = Enum.AutomaticSize.Y,
                     BackgroundTransparency = 1,
+                    LayoutOrder = nextOrder(),
                 }, card)
-                make("UIListLayout", { Padding = UDim.new(0, 4) }, wrap)
+                addList(wrap, 4, Enum.FillDirection.Vertical)
                 table.insert(searchableRows, { obj = wrap, key = tostring(o.Name or ""):lower() })
 
                 make("TextLabel", {
@@ -1828,6 +1838,7 @@ function NexaraUI:CreateWindow(opts)
                     TextSize = 11,
                     TextColor3 = T.TextDim,
                     TextXAlignment = Enum.TextXAlignment.Left,
+                    LayoutOrder = 1,
                 }, wrap)
 
                 local topRow = make("TextButton", {
@@ -1835,6 +1846,7 @@ function NexaraUI:CreateWindow(opts)
                     BackgroundColor3 = T.Control,
                     Text = "",
                     AutoButtonColor = false,
+                    LayoutOrder = 2,
                 }, wrap)
                 addCorner(topRow, 7)
                 local topStroke = addStroke(topRow, T.Border, 0, 1)
@@ -1871,6 +1883,7 @@ function NexaraUI:CreateWindow(opts)
                     AutomaticSize = Enum.AutomaticSize.Y,
                     BackgroundColor3 = T.Control,
                     Visible = false,
+                    LayoutOrder = 3,
                 }, wrap)
                 addCorner(listBox, 7)
                 local listStroke = addStroke(listBox, T.Border, 0, 1)
@@ -1879,7 +1892,7 @@ function NexaraUI:CreateWindow(opts)
                     listStroke.Color = th.Border
                 end)
                 make("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4), PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 4) }, listBox)
-                make("UIListLayout", { Padding = UDim.new(0, 2) }, listBox)
+                addList(listBox, 2, Enum.FillDirection.Vertical)
 
                 local setVal
                 local function rebuildOptions(newOpts)
@@ -1969,6 +1982,7 @@ function NexaraUI:CreateWindow(opts)
                     TextSize = 11,
                     TextColor3 = isPrimary and Color3.new(1, 1, 1) or (isDanger and T.Danger or T.Text),
                     AutoButtonColor = false,
+                    LayoutOrder = nextOrder(),
                 }, card)
                 addCorner(b, 7)
                 local bStroke = addStroke(b, isDanger and T.Danger or (isPrimary and accent or T.Border), isDanger and 0.45 or 0, 1)
@@ -2010,6 +2024,7 @@ function NexaraUI:CreateWindow(opts)
                     TextColor3 = T.Text,
                     TextXAlignment = Enum.TextXAlignment.Left,
                     ClearTextOnFocus = false,
+                    LayoutOrder = nextOrder(),
                 }, card)
                 addCorner(box, 7)
                 local boxStroke = addStroke(box, T.Border, 0, 1)
@@ -2035,6 +2050,7 @@ function NexaraUI:CreateWindow(opts)
                     TextColor3 = T.TextDim,
                     TextXAlignment = Enum.TextXAlignment.Left,
                     TextTruncate = Enum.TextTruncate.AtEnd,
+                    LayoutOrder = nextOrder(),
                 }, card)
                 local api = {}
                 api.Set = function(a, b)
@@ -2053,6 +2069,7 @@ function NexaraUI:CreateWindow(opts)
                 local row = make("Frame", {
                     Size = UDim2.new(1, 0, 0, 24),
                     BackgroundTransparency = 1,
+                    LayoutOrder = nextOrder(),
                 }, card)
                 table.insert(searchableRows, { obj = row, key = tostring(o.Name or ""):lower() })
 
@@ -2126,7 +2143,7 @@ function NexaraUI:CreateWindow(opts)
     function win:AddSettingsTab()
         addNavDivider()
 
-        local cTab = self:AddTab("Configs", "[]")
+        local cTab = self:AddTab("Configs", "\226\150\163")
         local savedSec = cTab:AddSection("Saved Configs", "Left")
         local createSec = cTab:AddSection("Create / Manage", "Right")
         local infoSec = cTab:AddSection("Info", "Right")
@@ -2135,8 +2152,9 @@ function NexaraUI:CreateWindow(opts)
             Size = UDim2.new(1, 0, 0, 0),
             AutomaticSize = Enum.AutomaticSize.Y,
             BackgroundTransparency = 1,
+            LayoutOrder = 1,
         }, savedSec._card)
-        make("UIListLayout", { Padding = UDim.new(0, 6) }, savedListHost)
+        addList(savedListHost, 6, Enum.FillDirection.Vertical)
 
         local nameInput = createSec:AddInput({
             Placeholder = "Config name...",
@@ -2197,12 +2215,7 @@ function NexaraUI:CreateWindow(opts)
                     Size = UDim2.fromOffset(104, 22),
                     BackgroundTransparency = 1,
                 }, itemRow)
-                make("UIListLayout", {
-                    FillDirection = Enum.FillDirection.Horizontal,
-                    HorizontalAlignment = Enum.HorizontalAlignment.Right,
-                    VerticalAlignment = Enum.VerticalAlignment.Center,
-                    Padding = UDim.new(0, 4),
-                }, actWrap)
+                addList(actWrap, 4, Enum.FillDirection.Horizontal, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center)
 
                 local loadB = make("TextButton", {
                     Size = UDim2.fromOffset(40, 20),
@@ -2289,7 +2302,7 @@ function NexaraUI:CreateWindow(opts)
             end,
         })
 
-        local sTab = self:AddTab("Settings", "+")
+        local sTab = self:AddTab("Settings", "\226\154\153")
         local uiSec = sTab:AddSection("Interface", "Left")
         uiSec:AddToggle({
             Name = "Watermark",
